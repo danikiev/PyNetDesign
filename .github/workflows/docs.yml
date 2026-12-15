@@ -44,7 +44,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          # Sphinx 9.1 requires Python 3.12; pytest.yml tests the package on 3.9 to 3.12
+          # Sphinx 9.1 requires Python 3.12; pytest.yml tests the package on 3.10 to 3.12
           python-version: "3.12"
 
       - name: Install system dependencies for the PDF build

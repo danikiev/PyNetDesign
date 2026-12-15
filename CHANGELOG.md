@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- support for Python 3.9, which reached its end of life in October 2025. `pyproject.toml` declares `requires-python = ">=3.10,<3.13"`, and the tests run on Python 3.10 to 3.12
+
 ### Fixed
 
 - `plot_sensitivity_slice` with `plt_style='imshow'` now centres each pixel on its grid node (#9). The image extent ran from the first to the last node, so the pixels were narrower than the node spacing and the outer ones sat up to half a step inside their nodes, out of line with the contours and the stations. Descending coordinate vectors were also drawn reversed. The new `get_imshow_extent` places the extent half a step beyond the first and last nodes, and the axis limits stay at the grid limits
