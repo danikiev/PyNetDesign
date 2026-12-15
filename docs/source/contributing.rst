@@ -45,7 +45,7 @@ Run the suite from the repository root:
 
    pytest pytests/
 
-Continuous integration runs the same suite on Python 3.10 to 3.12, validates the Zenodo
+Continuous integration runs the same suite on Python 3.10 to 3.15, validates the Zenodo
 metadata, and builds this documentation.
 
 Please add a test with any change to the algorithms. The convention in this project is to

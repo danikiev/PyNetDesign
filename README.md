@@ -21,7 +21,7 @@ To clone the git repository use [Git](https://git-scm.com/), a free and open sou
 
 Installation requires [Conda](https://conda.io) package manager, e.g. one can use [miniforge](https://github.com/conda-forge/miniforge) implementation.
 
-PyNetDesign works with 3.10 <= `python` <= 3.12 and requires [`pip`](https://pypi.org/project/pip/).
+PyNetDesign works with `python` >= 3.10 and requires [`pip`](https://pypi.org/project/pip/).
 
 The runtime dependencies are declared in `pyproject.toml`:
 

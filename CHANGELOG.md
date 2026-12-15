@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `pyproject.toml` declares `requires-python = ">=3.10"` without the upper limit `<3.13`, so PyNetDesign also installs on Python 3.13, 3.14 and 3.15, and the tests run on Python 3.10 to 3.15
+
 ### Removed
 
-- support for Python 3.9, which reached its end of life in October 2025. `pyproject.toml` declares `requires-python = ">=3.10,<3.13"`, and the tests run on Python 3.10 to 3.12
+- support for Python 3.9, which reached its end of life in October 2025
 
 ### Fixed
 

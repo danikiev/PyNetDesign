@@ -17,7 +17,7 @@ Installation
 Requirements
 ------------
 
-PyNetDesign works with Python 3.10 to 3.12. Cloning the repository requires
+PyNetDesign works with Python 3.10 or newer. Cloning the repository requires
 `Git <https://git-scm.com/>`_, and the recommended way to create the environment is the
 `Conda <https://conda.io>`_ package manager, for example through
 `Miniforge <https://github.com/conda-forge/miniforge>`_.
