@@ -81,7 +81,7 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
 
     # Combine the DataFrames
     combined_df = pd.concat(labeled_dfs)
-    combined_df.set_index(['source', combined_df.index], inplace=True)
+    combined_df = combined_df.set_index(['source', combined_df.index])
 
     # Store the attributes in the combined DataFrame
     combined_df.attrs['original_attributes'] = attributes
@@ -405,7 +405,7 @@ def read_geometry(file_path: str) -> pd.DataFrame:
             column_mapping[col] = 'Components'
 
     # Rename the columns
-    df.rename(columns=column_mapping, inplace=True)
+    df = df.rename(columns=column_mapping)
 
     # Process coordinate columns    
     coord_units = set()
@@ -800,7 +800,7 @@ def read_velocity(file_path: str):
     }
 
     # Rename columns as per the mapping
-    df.rename(columns=column_mapping, inplace=True)
+    df = df.rename(columns=column_mapping)
 
     # Determine the model type: "homo" if there is only one depth, "layered" if more
     if df['Depth'].nunique() == 1:
