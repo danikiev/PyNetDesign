@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `das_record_response`, the gauge response of a DAS channel for the pulse of an event, which interpolates a table that ships with the package, and `das_record_table`, which computes the table again (#13). Also `das_gauge_lengths`, the option `return_fiber_cosines` of `get_phase_station_directionality`, and the optional arguments `gauge_length` and `apparent_slowness` of `calculate_M0`
+
 ### Changed
 
 - `pyproject.toml` declares `requires-python = ">=3.10"` without the upper limit `<3.13`, so PyNetDesign also installs on Python 3.13, 3.14 and 3.15, and the tests run on Python 3.10 to 3.15
@@ -22,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `combine_geometry`, `read_geometry` and `read_velocity` no longer pass `inplace=True` to `DataFrame.set_index` and `DataFrame.rename`. pandas 3.1 deprecates the keyword, and pandas 4 removes it, which would make these functions fail
 - the wheel holds only the `pynetdesign` package (#11). The package discovery in `pyproject.toml` excluded `data` and `docs` by their top-level names only, so their subfolders were found as namespace packages, and `pip install` put the example inputs and the documentation sources into `site-packages` as top-level `data` and `docs` folders. The discovery now includes only `pynetdesign*`
 - a DAS channel gets the free surface factor 2 only if its cable stays within `fs_deviation` of the free surface over the whole gauge length of the channel (#12). A DAS channel records the strain along the fibre, which the free surface doubles along a horizontal fibre, but not along a fibre that leaves the surface. The top channel of a vertical cable that starts at the surface got the factor 2 nevertheless, so its detection threshold was 0.20 magnitude units too low. `compute_free_surface_coefficients` takes the geometry for this rule through the new optional argument `geometry_df`, which `mag_sensitivity_grid` passes
+- the minimum amplitude of a DAS channel is divided by its gauge response (#13). A DAS channel records the strain along the fibre averaged over its gauge length. Times the gauge length, this is the difference of the motion along the fibre between the two ends of the gauge, but the channel was treated as a geophone along the fibre. The gauge response compares the record of the channel with that of a geophone along the fibre, for the pulse of the event with the corner frequency `f_p_corner` or `f_s_corner`: records of the displacement for strain data, and of the particle velocity for strain-rate data. This raises the median detectable magnitude of P on the slices of examples 3, 5, 6 and 8 to 10, with strain data, by 0.50 to 0.93, and that of example 7, with strain-rate data, by 0.05. A channel cannot record a wave that arrives perpendicular to its fibre, for example SV perpendicular to a vertical cable, which now gives no magnitude
 
 ## [v1.1.0] - 2026-10-12
 

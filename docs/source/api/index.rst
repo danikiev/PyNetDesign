@@ -144,6 +144,9 @@ Detectability and receiver response
    check_min_stations
    compute_free_surface_coefficients
    get_phase_station_directionality
+   das_gauge_lengths
+   das_record_response
+   das_record_table
    geometry_requires_receiver_projection
    get_ray_station_directionality
 

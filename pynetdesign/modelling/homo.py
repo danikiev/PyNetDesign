@@ -38,6 +38,10 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     It takes into account minimum number of stations on which the event should be detected.
     By request it is possible to output only minimum moment magnitude for each station.
 
+    The minimum amplitude of a DAS channel is also divided by its gauge response
+    (:func:`~pynetdesign.modelling.utils.das_record_response`), which needs the gauge
+    length of ``geometry_df``. With ``station_coords``, the gauge response is 1.
+
     Parameters
     ----------
     grid_coords : :obj:`numpy.ndarray`
@@ -219,16 +223,25 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                                              fs_deviation=fs_deviation,
                                                              geometry_df=geometry_df)
 
-    # Calculate receiver projection coefficients if needed. Projection applies
-    # automatically to DAS geometries and to single-component stations.
+    # Gauge length of every DAS channel, NaN for the stations
+    gauge_lengths = das_gauge_lengths(geometry_df, len(station_coords))
+    das_channels = bool(np.isfinite(gauge_lengths).any())
+
+    # Calculate receiver projection coefficients if needed, and the angles between
+    # the rays and the fibers of the DAS channels for their gauge response.
+    # Projection applies automatically to DAS geometries and to single-component stations.
     geometry_projection_required = geometry_requires_receiver_projection(geometry_df)
-    if use_station_directionality or geometry_projection_required:
+    fiber_cosines = None
+    if use_station_directionality or geometry_projection_required or das_channels:
         directionality = get_phase_station_directionality(station_coords=station_coords,
                                                           grid_coords=grid_coords,
                                                           phases=phases,
                                                           geometry_df=geometry_df,
                                                           force_tangent=use_station_directionality and not geometry_projection_required,
-                                                          strict_nan_check=strict_nan_check)
+                                                          strict_nan_check=strict_nan_check,
+                                                          return_fiber_cosines=das_channels)
+        if das_channels:
+            directionality, fiber_cosines = directionality
     else:
         # If not using projection, use ones (no effect on calculations)
         directionality = {phase: np.ones_like(distances) for phase in phases}
@@ -246,7 +259,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                           amps = min_amps * directionality[phase] / fs_coef,
                           f=f,
                           fcorner=fcorner,
-                          amps_type=amps_type)
+                          amps_type=amps_type,
+                          gauge_length=gauge_lengths if das_channels else None,
+                          apparent_slowness=fiber_cosines / v if das_channels else None)
         return calculate_Mw(M0)
 
     # Preallocate array for Mw_min calculations
@@ -352,7 +367,9 @@ def calculate_M0(density: float,
                  amps: Optional[Union[float, np.ndarray]],
                  f: float = None,
                  fcorner: float = None,
-                 amps_type: str='displacement'):
+                 amps_type: str='displacement',
+                 gauge_length: Optional[np.ndarray] = None,
+                 apparent_slowness: Optional[np.ndarray] = None):
     r"""
     Calculates the seismic moment :math:`M_0` in a homogeneous medium given the density :math:`\rho`, wave velocity :math:`v`, distance from the source :math:`r` and the displacement amplitude spectrum :math:`\left|U(f)\right|` using:
 
@@ -360,7 +377,8 @@ def calculate_M0(density: float,
         M_0 = \frac{4 \pi \rho v^3 r}{\left|R\right|}\,\left|U(f)\right|\,e^{\pi f t^*},
 
     where :math:`R` is the provided radiation pattern factor and the exponential term corrects
-    for the intrinsic attenuation accumulated along the ray path.
+    for the intrinsic attenuation accumulated along the ray path. For a DAS channel, the
+    seismic moment is also divided by its gauge response :math:`G` (see ``gauge_length``).
 
     The amplitudes passed in ``amps`` are the displacement amplitude spectrum
     :math:`\left|U(f)\right|`. Amplitudes of another type are converted to it with the
@@ -405,6 +423,19 @@ def calculate_M0(density: float,
     amps_type : :obj:`str`, optional, default: ``displacement``
         Type of amplitudes in ``amps``, can be 'displacement', 'velocity', 'acceleration', 'strain rate', 'strain'.
         Used for scaling of amplitudes in case ``f`` is ``None``.
+    gauge_length : :obj:`numpy.ndarray`, optional, default: ``None``
+        Gauge length of every receiver (m), NaN for a station
+        (:func:`~pynetdesign.modelling.utils.das_gauge_lengths`). With
+        ``apparent_slowness``, the seismic moment of a DAS channel is divided by its
+        gauge response :math:`G` for the pulse of the event with the corner frequency
+        ``fcorner``, also when ``f`` is given
+        (:func:`~pynetdesign.modelling.utils.das_record_response`, Section
+        :ref:`das_strain_response` of the methodology). :math:`G` compares records of
+        the displacement for ``amps_type='strain'`` and records of the particle
+        velocity otherwise. If ``None``, :math:`G = 1` for every receiver.
+    apparent_slowness : :obj:`numpy.ndarray`, optional, default: ``None``
+        Apparent slowness along the fiber, :math:`|\mathbf n\cdot\boldsymbol\tau|/v`
+        (s/m), of the shape of ``r``. Required with ``gauge_length``.
 
     Returns
     -------
@@ -463,6 +494,12 @@ def calculate_M0(density: float,
 
     # Compute seismic moment: M0 = (4 pi rho v^3 r / |R|) * |U(f)| * exp(pi f t*)
     M0 = constant * r * scaling * amps * exp_term
+
+    # A DAS channel records the difference of the motion along the fiber between
+    # the two ends of its gauge: divide by its gauge response
+    if gauge_length is not None:
+        record = 'displacement' if amps_type == 'strain' else 'velocity'
+        M0 = M0 / das_record_response(fcorner, t_star, gauge_length, apparent_slowness, record=record)
 
     return M0
 

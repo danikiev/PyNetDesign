@@ -176,14 +176,19 @@ Following Equation :eq:`velocity_displacement_relation`, the conversion coeffici
      - as strain, plus one integration in time
 
 For DAS, the recorded quantity is the strain or strain rate along the cable, averaged
-over the gauge length :math:`L_g`. Multiplying by :math:`L_g` converts it to an
-equivalent displacement, which assumes the strain to be constant over the gauge length.
+over the gauge length :math:`L_g`. Multiplied by :math:`L_g`, it is the difference of
+the displacement, or of the particle velocity, along the cable between the two ends of
+the gauge, not the motion at one point. Section :ref:`das_strain_response` relates this
+difference to the motion that a geophone along the cable records.
 
 The threshold is then corrected for the receiver response of
-Section :ref:`das_directionality`, giving the polarization-aligned threshold
-:math:`\widetilde{U}_{\min,i}^{\phi} = C_\phi\,|U_{\min,i}(f)|` for phase :math:`\phi`,
-and divided by the free-surface factor of Section :ref:`free_surface_boundary_condition`
-for receivers at the surface.
+Section :ref:`das_directionality` and, for a DAS channel, for its gauge response
+:math:`G_i^{\phi}` of Section :ref:`das_strain_response`, giving the
+polarization-aligned threshold
+:math:`\widetilde{U}_{\min,i}^{\phi} = C_\phi\,|U_{\min,i}(f)|/G_i^{\phi}` for phase
+:math:`\phi`, with :math:`G_i^{\phi} = 1` for a station. It is divided by the
+free-surface factor of Section :ref:`free_surface_boundary_condition` for receivers at
+the surface.
 
 .. _network_detectability:
 
@@ -253,6 +258,7 @@ PyNetDesign treats ordinary geophones as three-component receivers by default.
 For these receivers the recorded scalar amplitude is assumed to be aligned with the arriving phase polarization, so no projection loss is applied.
 If a station geometry row has :code:`Components=Z`, the arriving displacement is projected onto the vertical axis.
 For DAS receivers, PyNetDesign applies the same phase-dependent projection logic onto the local fiber tangent :math:`\boldsymbol\tau`.
+A DAS channel also has a gauge response, which Section :ref:`das_strain_response` describes.
 
 In a homogeneous medium the ray is a straight line, so the phase polarization is computed from the straight receiver-to-grid direction.
 The amplitude correction for phase :math:`\phi` and receiver direction :math:`\mathbf d` is
@@ -294,7 +300,7 @@ The figure below shows the particle motion of each phase and what a vertical sen
    SH-wave particles move across the ray horizontally, out of the vertical ray plane.
    (d) For an inclined ray from a source S to a receiver R in a vertical well, :math:`\mathbf e_P` follows the ray, :math:`\mathbf e_{SV}` tilts with it inside the vertical ray plane, and :math:`\mathbf e_{SH}` stays horizontal.
    (e) A sensor with a vertical axis, :math:`\mathbf d=\hat{\mathbf z}`, records the fraction :math:`|\cos i|` of the P displacement, :math:`|\sin i|` of the SV displacement and none of the SH displacement, where :math:`i` is the incidence angle from the vertical.
-   This holds for a vertical-component geophone and for a DAS channel in a vertical well.
+   This projection holds for a vertical-component geophone and for a DAS channel in a vertical well; the DAS channel also has a gauge response (Section :ref:`das_strain_response`).
 
 The corrected minimum recorded amplitude is multiplied by :math:`C_\phi`.
 For composite ``S`` mode, SV and SH are corrected separately and the more detectable branch is retained.
@@ -304,6 +310,124 @@ For example, SH is horizontal in the current isotropic convention and is therefo
 
 For nearly vertical rays, the explicit SV/SH azimuthal basis is convention-dependent because the horizontal ray azimuth is poorly defined.
 PyNetDesign uses a stable horizontal fallback basis in this case; the composite ``S`` mode is the practical robust choice when only S-wave detectability is required.
+
+----
+
+.. _das_strain_response:
+
+Strain response of a DAS channel
+================================
+
+A DAS channel does not record the motion at one point.
+It records the strain, or the strain rate, along the fiber, averaged over its gauge length :math:`L_g`.
+This mean strain is the difference of the displacement along the fiber between the two ends of the gauge, divided by :math:`L_g`.
+What the channel records therefore depends on the direction of the wave and on its wavelength along the fiber.
+
+**Plane wave.**
+For a harmonic plane wave with the displacement amplitude :math:`A`, the unit polarization :math:`\mathbf e`, the unit ray direction :math:`\mathbf n`, the velocity :math:`v` and the frequency :math:`f`, the displacement along a straight fiber with the unit tangent :math:`\boldsymbol\tau`, at the distance :math:`s` from the centre of the gauge, is
+
+.. math::
+
+   u_\tau(s, t) = A\,(\boldsymbol\tau\cdot\mathbf e)\,
+   \exp\left[2\pi i f\left(t - \frac{(\mathbf n\cdot\boldsymbol\tau)\,s}{v}\right)\right].
+
+The strain averaged over the gauge is
+
+.. math::
+   :label: das_mean_strain
+
+   \bar\varepsilon(t)
+   = \frac{1}{L_g}\int_{-L_g/2}^{L_g/2}\frac{\partial u_\tau}{\partial s}\,ds
+   = \frac{u_\tau(L_g/2, t) - u_\tau(-L_g/2, t)}{L_g},
+
+and its amplitude is
+
+.. math::
+   :label: das_gauge_response
+
+   |\bar\varepsilon|\,L_g = G\,A\,|\boldsymbol\tau\cdot\mathbf e|,
+   \qquad
+   G = 2\left|\sin\frac{\pi f L_g\,(\mathbf n\cdot\boldsymbol\tau)}{v}\right|,
+
+which :cite:t:`MartinLindseyEtAl2021` give for P, SV and SH waves.
+A geophone along the fiber records :math:`A\,|\boldsymbol\tau\cdot\mathbf e|`.
+The gauge response :math:`G` is therefore the ratio of what the channel records, times :math:`L_g`, to what a geophone along the fiber records.
+The polarization enters only through the projection of Section :ref:`das_directionality`.
+
+For a harmonic wave, :math:`G` ranges from 0 to 2:
+
+- :math:`G = 0` for a wave that arrives perpendicular to the fiber, :math:`\mathbf n\cdot\boldsymbol\tau = 0`.
+  The whole gauge moves together, and the fiber does not stretch.
+  The channel cannot record such a wave, also where the projection is not zero, for example SV that arrives perpendicular to a vertical cable.
+- For a wavelength much longer than the gauge, :math:`G \approx 2\pi f L_g\,|\mathbf n\cdot\boldsymbol\tau|/v` is small, and the channel records the strain at one point.
+- :math:`G = 2` where the wavelength along the fiber, :math:`v/(f\,|\mathbf n\cdot\boldsymbol\tau|)`, is :math:`2L_g`: the two ends of the gauge then move in opposite directions.
+
+**Record of a pulse.**
+An event radiates a pulse, not a harmonic wave, and a pulse holds many frequencies.
+Let :math:`w(t)` be the record of a geophone along the fiber at the centre of the gauge: the displacement for strain data, and the particle velocity for strain-rate data.
+Where the wave front is plane over the gauge, the record of the channel, times :math:`L_g`, is the difference of :math:`w` at the two ends of the gauge,
+
+.. math::
+   :label: das_record
+
+   e(t) = w\!\left(t + \frac{L_g s}{2}\right) - w\!\left(t - \frac{L_g s}{2}\right),
+   \qquad
+   s = \frac{|\mathbf n\cdot\boldsymbol\tau|}{v},
+
+up to its sign, where :math:`s` is the apparent slowness along the fiber.
+The gauge response of the record is the ratio of the peaks of the two records,
+
+.. math::
+   :label: das_record_gauge_response
+
+   G = \frac{\max_t |e(t)|}{\max_t |w(t)|},
+
+which is Equation :eq:`das_gauge_response` for a harmonic wave.
+
+PyNetDesign takes the pulse of the :math:`\omega^{-2}` source of :cite:t:`Brune1970` with the corner frequency :math:`f_c`, through a medium with a constant :math:`Q`, with the causal attenuation of :cite:t:`Futterman1962`.
+The displacement spectrum at the channel is then, up to a constant factor,
+
+.. math::
+   :label: das_record_spectrum
+
+   U(f) \propto \frac{1}{(1 + i f/f_c)^2}\,
+   \exp\!\left(-\pi f t^* + 2 i f t^* \ln\frac{f}{f_0}\right),
+
+and the particle velocity spectrum is :math:`2\pi i f\,U(f)`.
+The amplitude of :math:`U(f)` is the :math:`\omega^{-2}` source spectrum times the attenuation :math:`\exp(-\pi f t^*)` of Section :ref:`peak_frequency`.
+Its phase makes the pulse causal: the lower frequencies arrive later.
+The reference frequency :math:`f_0` only shifts the pulse in time.
+
+The pulse starts with a steep rise, which the attenuation sets and which lasts a few :math:`t^*`.
+Where the gauge spans this rise, its two ends move very differently.
+:math:`G` of the pulse can therefore differ much from :math:`G` of a harmonic wave at one frequency.
+The displacement pulse is smoother than the velocity pulse, so :math:`G` is smaller for strain data than for strain-rate data.
+
+In units of :math:`t^*`, the two records depend only on
+
+.. math::
+   :label: das_record_variables
+
+   x = f_c\,t^*, \qquad y = \frac{L_g\,s}{t^*},
+
+the corner frequency in units of :math:`1/t^*` and the delay between the two ends of the gauge in units of :math:`t^*`.
+One table of :math:`G` thus serves every medium, event, distance, phase and gauge length.
+PyNetDesign computes the table once for both records (:func:`~pynetdesign.modelling.utils.das_record_table`), keeps it in the package and interpolates it (:func:`~pynetdesign.modelling.utils.das_record_response`).
+
+**Use in the detection threshold.**
+The minimum amplitude of a DAS channel (Section :ref:`detection_threshold`) is divided by :math:`G\,|\boldsymbol\tau\cdot\mathbf e_\phi|`, that is, multiplied by :math:`C_\phi/G`.
+This raises the minimum moment magnitude of the channel by :math:`\tfrac{2}{3}\log_{10}(1/G)`, for example by 0.2 for :math:`G = 0.5`.
+:math:`G` takes the corner frequency ``f_p_corner`` or ``f_s_corner`` (100 Hz by default), :math:`t^*` along the ray and the direction of the ray at the channel.
+The fixed frequencies ``f_p`` and ``f_s`` do not change :math:`G`.
+A channel with :math:`G = 0`, for a ray perpendicular to the fiber, cannot record the phase: as with a zero projection, it gives no detectable magnitude.
+Stations have :math:`G = 1`.
+
+**Assumptions.**
+
+- The gauge weights the strain equally over its length.
+- The fiber is straight along the cable and has the strain of the rock along it.
+- The pulse is that of the :math:`\omega^{-2}` source through a medium with a constant :math:`Q` (Equation :eq:`das_record_spectrum`).
+- The wave front is plane over the gauge, with the direction of the ray at the channel.
 
 ----
 

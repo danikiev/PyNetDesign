@@ -2,7 +2,9 @@ import numpy as np
 import pandas as pd
 import inspect
 from fractions import Fraction
+from functools import lru_cache
 from math import gcd
+from pathlib import Path
 from typing import Union, Optional
 import warnings
 
@@ -19,6 +21,12 @@ S_WAVE_PHASES = ("SV", "SH")
 RAD_PATTERN_P_DEFAULT = float(np.sqrt(4.0 / 15.0))    # approx 0.516
 RAD_PATTERN_SV_DEFAULT = float(np.sqrt(7.0 / 30.0))   # approx 0.483
 RAD_PATTERN_SH_DEFAULT = float(np.sqrt(1.0 / 6.0))    # approx 0.408
+
+# Grid of the table of the gauge response of a DAS channel, x = f_c t* and
+# y = L_g s / t*, and the file of the table, see das_record_response
+DAS_RECORD_X = np.geomspace(1e-4, 30.0, 113)
+DAS_RECORD_Y = np.geomspace(1e-3, 30.0, 91)
+DAS_RECORD_TABLE_FILE = Path(__file__).with_name("das_record_table.npz")
 
 
 def normalize_wave_mode(wave_mode: str) -> str:
@@ -1181,7 +1189,8 @@ def get_phase_station_directionality(station_coords: np.ndarray,
                                      phases=("P", "SV", "SH"),
                                      geometry_df: Optional[pd.DataFrame] = None,
                                      force_tangent: bool = False,
-                                     strict_nan_check: bool = False) -> dict:
+                                     strict_nan_check: bool = False,
+                                     return_fiber_cosines: bool = False):
     r"""
     Derive receiver projection coefficients for P, SV and SH polarizations.
 
@@ -1214,12 +1223,22 @@ def get_phase_station_directionality(station_coords: np.ndarray,
         a station geometry.
     strict_nan_check : :obj:`bool`, optional, default: ``False``
         Flag to check whether NaN values appear in the result.
+    return_fiber_cosines : :obj:`bool`, optional, default: ``False``
+        Also return the cosine of the angle between the ray and the fiber of every
+        DAS channel, for its gauge response (:func:`das_record_response`).
 
     Returns
     -------
     coefficients : :obj:`dict`
         Mapping from phase name to an array of coefficients of shape
         (n_grid_points, n_stations).
+    fiber_cosines : :obj:`numpy.ndarray`
+        Only with ``return_fiber_cosines=True``: the cosine
+        :math:`|\mathbf{n} \cdot \boldsymbol{\tau}|` of the ray direction
+        :math:`\mathbf{n}` and the fiber tangent :math:`\boldsymbol{\tau}`, of shape
+        (n_grid_points, n_stations), with the tangents from the channels of each DAS
+        geometry, and NaN for the stations. With straight rays, it is the same for
+        every phase.
 
     Raises
     ------
@@ -1301,6 +1320,10 @@ def get_phase_station_directionality(station_coords: np.ndarray,
                 f"NaN values detected while computing directionality coefficients in {current_function}."
             )
 
+    if return_fiber_cosines:
+        fiber_tangents = _das_fiber_tangents(station_coords, geometry_df)
+        fiber_cosines = np.abs(np.sum(_unit_vectors(ray_vectors) * fiber_tangents[np.newaxis, :, :], axis=2))
+        return result, fiber_cosines
     return result
 
 
@@ -1353,3 +1376,204 @@ def get_ray_station_directionality(station_coords: np.ndarray,
         strict_nan_check=strict_nan_check,
     )
     return coefficients["P"], coefficients["SV"]
+
+
+def das_gauge_lengths(geometry_df: Optional[pd.DataFrame], n_receivers: int) -> np.ndarray:
+    r"""
+    Gauge length of every receiver: that of its geometry for a DAS channel, NaN
+    for a station. In a combined geometry, each DAS geometry has its own gauge
+    length.
+
+    Parameters
+    ----------
+    geometry_df : :obj:`pandas.DataFrame` or ``None``
+        Geometry with the rows of the receivers, single or combined. Without it,
+        every receiver is a station.
+    n_receivers : :obj:`int`
+        Number of receivers.
+
+    Returns
+    -------
+    gauge_lengths : :obj:`numpy.ndarray`
+        Gauge lengths (m), shape (n_receivers,).
+    """
+    gauge_lengths = np.full(n_receivers, np.nan)
+    for group_indices, gauge_length in _das_groups_from_geometry(geometry_df):
+        gauge_lengths[group_indices] = gauge_length
+    return gauge_lengths
+
+
+def _das_fiber_tangents(station_coords: np.ndarray, geometry_df: Optional[pd.DataFrame]) -> np.ndarray:
+    r"""Unit fiber tangent of every DAS channel, from the channels of its own DAS geometry; NaN for a station."""
+    tangents = np.full((len(station_coords), 3), np.nan)
+    for group_indices, _ in _das_groups_from_geometry(geometry_df):
+        tangents[group_indices] = _unit_vectors(_station_reference_vectors(station_coords[group_indices]))
+    return tangents
+
+
+def das_record_table(x=None, y=None) -> dict:
+    r"""
+    Computes the table of :func:`das_record_response`: the gauge response of a
+    DAS channel for the pulse of an event, on a grid of :math:`x = f_c t^*` and
+    :math:`y = L_g s / t^*`, for records of the displacement and of the particle
+    velocity.
+
+    With the time in units of :math:`t^*`, the displacement at the channel is the
+    far-field pulse of the omega-squared source of :cite:t:`Brune1970` with the
+    corner frequency :math:`x`, through the causal constant-:math:`Q` attenuation
+    of :cite:t:`Futterman1962`:
+
+    .. math::
+        U(f) = \frac{1}{(1 + i f/x)^2}\,
+               \exp\left(-\pi f + 2 i f \ln\frac{f}{f_N}\right),
+
+    with the Nyquist frequency :math:`f_N` as the reference frequency of the
+    dispersion. The particle velocity is :math:`V(f) = 2\pi i f\,U(f)`. A geophone
+    along the fiber records :math:`w(t)`, the inverse transform of :math:`U(f)` or
+    :math:`V(f)`, and the DAS channel records :math:`e(t) = w(t + y/2) - w(t - y/2)`,
+    the inverse transform of the spectrum of :math:`w` times :math:`2i\sin(\pi f y)`.
+    The gauge response is the ratio of the peaks, :math:`\max|e| / \max|w|`.
+
+    The package keeps the table of the grid ``DAS_RECORD_X`` and ``DAS_RECORD_Y``
+    in the file ``DAS_RECORD_TABLE_FILE``. This function computes it again, which
+    takes about a minute.
+
+    Parameters
+    ----------
+    x : array_like, optional, default: ``None`` (``DAS_RECORD_X``)
+        Values of :math:`x = f_c t^*`.
+    y : array_like, optional, default: ``None`` (``DAS_RECORD_Y``)
+        Values of :math:`y = L_g s / t^*`.
+
+    Returns
+    -------
+    table : :obj:`dict`
+        ``'x'`` and ``'y'``, and the gauge responses ``'displacement'`` and
+        ``'velocity'`` of the two records, of shape (len(x), len(y)).
+    """
+    x = np.asarray(DAS_RECORD_X if x is None else x, dtype=float)
+    y = np.asarray(DAS_RECORD_Y if y is None else y, dtype=float)
+    table = {"x": x, "y": y,
+             "displacement": np.empty((len(x), len(y))), "velocity": np.empty((len(x), len(y)))}
+    for i, corner in enumerate(x):
+        # 40 samples in the shorter of the source and attenuation times, and
+        # 20 e-folds of the decay of the source pulse, at least 300 t*
+        dt = 1.0 / (40 * max(corner, 1.0 / np.pi))
+        n = int(2 ** np.ceil(np.log2(max(20.0 / (2.0 * np.pi * corner), 300.0) / dt)))
+        f = np.fft.rfftfreq(n, dt)
+        # Causal attenuation: the lower frequencies arrive later
+        with np.errstate(divide='ignore', invalid='ignore'):
+            phase = np.where(f > 0, 2.0 * f * np.log(f / f[-1]), 0.0)
+        displacement = 1.0 / (1.0 + 1j * f / corner) ** 2 * np.exp(-np.pi * f) * np.exp(1j * phase)
+        for record, spectrum in (("displacement", displacement), ("velocity", 2j * np.pi * f * displacement)):
+            peak = np.max(np.abs(np.fft.irfft(spectrum, n)))
+            for j, gauge in enumerate(y):
+                gauge_peak = np.max(np.abs(np.fft.irfft(spectrum * 2j * np.sin(np.pi * f * gauge), n)))
+                table[record][i, j] = gauge_peak / peak
+    return table
+
+
+@lru_cache(maxsize=1)
+def _das_record_grid():
+    r"""Logarithms of the grid and of the gauge responses of the table of :func:`das_record_response`."""
+    with np.load(DAS_RECORD_TABLE_FILE) as table:
+        return (np.log10(table["x"]), np.log10(table["y"]),
+                {record: np.log10(table[record]) for record in ("displacement", "velocity")})
+
+
+def _bilinear(grid_x, grid_y, values, x, y):
+    r"""Bilinear interpolation of ``values`` on the grid at points inside it."""
+    i = np.clip(np.searchsorted(grid_x, x, side='right') - 1, 0, len(grid_x) - 2)
+    j = np.clip(np.searchsorted(grid_y, y, side='right') - 1, 0, len(grid_y) - 2)
+    wx = (x - grid_x[i]) / (grid_x[i + 1] - grid_x[i])
+    wy = (y - grid_y[j]) / (grid_y[j + 1] - grid_y[j])
+    return ((1.0 - wx) * ((1.0 - wy) * values[i, j] + wy * values[i, j + 1])
+            + wx * ((1.0 - wy) * values[i + 1, j] + wy * values[i + 1, j + 1]))
+
+
+def das_record_response(corner_frequency, t_star, gauge_length, apparent_slowness,
+                        record: str = 'velocity') -> np.ndarray:
+    r"""
+    Gauge response of a DAS channel, relative to a geophone along its fiber, for
+    the pulse of an event.
+
+    A DAS channel records the difference of the motion along the fiber between the
+    two ends of its gauge (Section :ref:`das_strain_response` of the methodology).
+    For the pulse of the omega-squared source through a constant-:math:`Q` medium,
+    the records of the channel and of a geophone along the fiber depend only on
+
+    .. math::
+        x = f_c\,t^*, \qquad y = \frac{L_g\,s}{t^*},
+
+    where :math:`f_c` is the corner frequency of the event, :math:`t^*` the
+    attenuation along the ray, :math:`L_g` the gauge length and :math:`s` the
+    apparent slowness along the fiber, :math:`|\mathbf n\cdot\boldsymbol\tau|/v`.
+    The gauge response :math:`G` is the peak of the record of the channel over that
+    of the geophone (:func:`das_record_table`). The function interpolates the table
+    of the package linearly in :math:`\log x`, :math:`\log y` and :math:`\log G`.
+    Outside the table, :math:`x` and :math:`y` take the values at its edge, with
+    two exceptions. Below its smallest :math:`y`, the record of the channel is the
+    derivative of the pulse, and :math:`G` is proportional to :math:`y`. Below its
+    smallest :math:`x`, the displacement pulse is long, and :math:`G` of
+    displacement records is proportional to :math:`x`. Beyond its largest
+    :math:`y`, 30, which a channel reaches within :math:`Q L_g / 30` of the event
+    in a homogeneous medium, :math:`G` of velocity records stays within 20 % of
+    its value at the edge, while :math:`G` of displacement records is too small
+    where :math:`x` is below 0.01.
+
+    Parameters
+    ----------
+    corner_frequency : :obj:`float` or :obj:`numpy.ndarray`
+        Corner frequency :math:`f_c` of the event (Hz).
+    t_star : :obj:`float` or :obj:`numpy.ndarray`
+        Attenuation :math:`t^*` along the ray (s), of the shape of
+        ``apparent_slowness``.
+    gauge_length : :obj:`numpy.ndarray`
+        Gauge length of every receiver (m), NaN for a station, shape
+        (n_receivers,); see :func:`das_gauge_lengths`.
+    apparent_slowness : :obj:`numpy.ndarray`
+        Apparent slowness along the fiber (s/m), shape
+        (n_grid_points, n_receivers).
+    record : :obj:`str`, optional, default: ``'velocity'``
+        Record of the channel and of the geophone: ``'velocity'`` for strain-rate
+        data, ``'displacement'`` for strain data.
+
+    Returns
+    -------
+    gauge_response : :obj:`numpy.ndarray`
+        Gauge response :math:`G`, shape (n_grid_points, n_receivers): 1 for a
+        station; NaN where it is numerically zero (below :math:`10^{-8}`), for a
+        wave perpendicular to the fiber, which moves the whole gauge together and
+        which the channel cannot record, and where :math:`t^*` is undefined.
+
+    Raises
+    ------
+    ValueError
+        If ``record`` is not ``'velocity'`` or ``'displacement'``.
+    """
+    if record not in ("velocity", "displacement"):
+        raise ValueError("Record must be 'velocity' or 'displacement'.")
+    gauge_length = np.asarray(gauge_length, dtype=float)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t_star = np.asarray(t_star, dtype=float)
+        log_x = np.log10(np.asarray(corner_frequency, dtype=float) * t_star)
+        log_y = np.log10(gauge_length * np.asarray(apparent_slowness, dtype=float) / t_star)
+    log_x, log_y = np.broadcast_arrays(log_x, log_y)
+    station = np.broadcast_to(np.isnan(gauge_length), log_y.shape)
+    gauge_response = np.where(station, 1.0, np.nan)
+    channel = ~station & ~np.isnan(log_x) & ~np.isnan(log_y)
+    grid_x, grid_y, log_gauge = _das_record_grid()
+    x = np.clip(log_x[channel], grid_x[0], grid_x[-1])
+    y = np.clip(log_y[channel], grid_y[0], grid_y[-1])
+    # Below the smallest y, the record of the channel is the derivative of the
+    # pulse: G is proportional to y
+    log_g = _bilinear(grid_x, grid_y, log_gauge[record], x, y) + np.minimum(log_y[channel] - grid_y[0], 0.0)
+    # Below the smallest x, the displacement pulse is long, and the gauge records
+    # only its slope: G of displacement records is proportional to x
+    if record == 'displacement':
+        log_g = log_g + np.minimum(log_x[channel] - grid_x[0], 0.0)
+    gauge = 10.0 ** log_g
+    # A wave perpendicular to the fiber (y = 0, or numerically zero) does not
+    # stretch the gauge
+    gauge_response[channel] = np.where(gauge < 1e-8, np.nan, gauge)
+    return gauge_response
