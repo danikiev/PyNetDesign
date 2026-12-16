@@ -70,7 +70,7 @@ Issues = "https://github.com/danikiev/PyNetDesign/issues"
 Changelog = "https://github.com/danikiev/PyNetDesign/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
-exclude = ["pytests", "tests", "examples", "data", "docs"]
+include = ["pynetdesign*"]
 
 [tool.setuptools_scm]
 version_file = "pynetdesign/version.py"
