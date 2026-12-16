@@ -150,6 +150,16 @@ class TestFreeSurfaceEffect:
         off = run(geom, 'P', fs_mode='off')
         np.testing.assert_allclose(auto, off, rtol=1e-12)
 
+    @pytest.mark.parametrize("fs_mode", ['auto', 'on'])
+    def test_cable_from_the_surface_matches_off(self, fs_mode):
+        """The gauge of the top channel leaves the surface, so no channel of a
+        vertical cable from the surface gets the free surface factor."""
+        geom = das_geometry(n=20, spacing=50.0)
+        assert geom['Z'].iloc[0] == 0.0
+        result = run(geom, 'P', fs_mode=fs_mode, return_stations=True)
+        off = run(geom, 'P', fs_mode='off', return_stations=True)
+        np.testing.assert_array_equal(result, off)
+
     def test_surface_column_overrides_depth(self):
         geom = surface_geometry()
         geom['Surface'] = [0.0, 0.0, 0.0]

@@ -86,7 +86,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     fs_level : :obj:`float`, optional, default: None (0.0)
         Level of the free surface in metres above the reference level.
     fs_deviation : :obj:`float`, optional, default: None (1.0)
-        Permitted deviation from the free surface level in metres.
+        Permitted deviation from the free surface level in metres. A DAS channel
+        must stay within it over its whole gauge length.
     use_station_directionality : :obj:`bool`, optional, default: False
         Force projection of the arriving polarization onto the local tangent defined by
         the adjacent stations. Projection is applied automatically for DAS geometries
@@ -215,7 +216,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                                              station_coords_on_surface=station_coords_on_surface,
                                                              fs_mode=fs_mode,
                                                              fs_level=fs_level,
-                                                             fs_deviation=fs_deviation)
+                                                             fs_deviation=fs_deviation,
+                                                             geometry_df=geometry_df)
 
     # Calculate receiver projection coefficients if needed. Projection applies
     # automatically to DAS geometries and to single-component stations.

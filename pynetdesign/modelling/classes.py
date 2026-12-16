@@ -36,7 +36,9 @@ class DetectionParameters:
     fs_level : :obj:`float`, optional, default: ``None`` (0.0)
         Level of the free surface in metres above the reference level.
     fs_deviation : :obj:`float`, optional, default: ``None`` (1.0)
-        Permitted deviation from the free surface level in metres.
+        Permitted deviation from the free surface level in metres. A DAS channel
+        is on the free surface only if its cable stays within this deviation over
+        the whole gauge length of the channel.
     free_surface : :obj:`bool`, optional
         Deprecated override kept for backward compatibility. ``True`` maps to
         ``fs_mode='on'`` and ``False`` to ``fs_mode='off'``. If ``None``, ``fs_mode``

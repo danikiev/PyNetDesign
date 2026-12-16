@@ -221,6 +221,27 @@ At the free surface boundary, incoming body waves are reflected, resulting in a 
 For the purposes of detectability, we approximate the recorded displacement amplitude to be twice that of the incident wave. 
 This approximation corresponds exactly to the free-surface amplification factor for normal or near-normal incidence, as derived from the free-surface reflection equations (:cite:t:`AkiRichards2002`, Section 5.2.2).
 
+A DAS channel records the strain along the fiber rather than the displacement (Section :ref:`detection_threshold`).
+At a traction-free horizontal surface, :math:`\sigma_{xz} = \sigma_{yz} = \sigma_{zz} = 0`, and the reflected waves share the horizontal slowness of the incident wave.
+Along a horizontal fiber, the strain therefore grows like the horizontal displacement, by a factor of two at near-normal incidence.
+Along a vertical fiber, the strain at the surface follows from the horizontal strains,
+
+.. math::
+
+    \varepsilon_{zz} = -\frac{\lambda}{\lambda + 2\mu}\left(\varepsilon_{xx} + \varepsilon_{yy}\right),
+
+which vanishes for a P wave at normal incidence.
+Below the surface, the incident and the reflected waves interfere within a quarter of the wavelength.
+The factor of two is therefore applied to a DAS channel only if its cable stays within :math:`\Delta z_{fs}` (``fs_deviation``) of the free surface level :math:`z_{fs}` over the whole gauge length :math:`L_g` of the channel,
+
+.. math::
+
+    \max_{\left|s - s_i\right| \le L_g/2} \left| z(s) - z_{fs} \right| \le \Delta z_{fs},
+
+where :math:`s_i` is the position of the channel along its cable and :math:`z(s)` is the depth of the cable, linear between the channels.
+A channel whose fiber leaves the surface within its gauge length is treated like the channels below it, without a factor.
+With ``fs_mode='auto'``, a ``Surface`` column of the geometry gives the weights of all receivers instead, DAS channels included.
+
 ----
 
 .. _das_directionality:

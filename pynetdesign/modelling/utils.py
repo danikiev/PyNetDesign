@@ -6,6 +6,8 @@ from math import gcd
 from typing import Union, Optional
 import warnings
 
+from pynetdesign.modelling.io import is_combined_geometry
+
 VALID_WAVE_MODES = ("P", "SV", "SH", "S", "PS")
 S_WAVE_PHASES = ("SV", "SH")
 
@@ -868,12 +870,87 @@ def check_min_stations(min_stations_p: int,
             raise ValueError("Minimum number of stations on which event must be detected with S waves must not exceed number of stations.")
 
 
+def _das_groups_from_geometry(geometry_df: Optional[pd.DataFrame]):
+    r"""Yield the row indices and the gauge length of each DAS geometry in ``geometry_df``."""
+    if geometry_df is None:
+        return
+    if is_combined_geometry(geometry_df):
+        sources = geometry_df.index.get_level_values('source')
+        for geometry_name in geometry_df.get_names():
+            gauge_length = geometry_df.recover(geometry_name).attrs.get('gauge_length')
+            if gauge_length is not None:
+                yield np.nonzero(sources == geometry_name)[0], float(gauge_length)
+    elif geometry_df.attrs.get('gauge_length') is not None:
+        yield np.arange(len(geometry_df)), float(geometry_df.attrs['gauge_length'])
+
+
+def _split_das_segments(coords: np.ndarray) -> list:
+    r"""
+    Split consecutive DAS channels into the segments of a continuous cable.
+
+    A step between consecutive channels longer than five times the median step
+    starts a new segment. Returns a list of index arrays into ``coords``.
+    """
+    indices = np.arange(len(coords))
+    if len(coords) <= 1:
+        return [indices]
+    steps = np.linalg.norm(np.diff(coords, axis=0), axis=1)
+    positive_steps = steps[steps > 0]
+    if positive_steps.size == 0:
+        return [indices]
+    return np.split(indices, np.nonzero(steps > 5.0 * np.median(positive_steps))[0] + 1)
+
+
+def _free_surface_depth_weights(station_coords: np.ndarray,
+                                geometry_df: Optional[pd.DataFrame],
+                                fs_depth: float,
+                                fs_deviation: float) -> np.ndarray:
+    r"""
+    Free surface weights from the receiver depths: 1 on the free surface, 0 elsewhere.
+
+    A station is on the free surface if it lies within ``fs_deviation`` of the free
+    surface depth :math:`z_{fs}`. A DAS channel is on it only if its cable stays
+    within ``fs_deviation`` of it over the whole gauge length :math:`L` of the channel,
+
+    .. math::
+
+        \max \left| z(s) - z_{fs} \right| \le \Delta z_{fs}
+        \quad \text{for} \quad s_i - L/2 \le s \le s_i + L/2,
+
+    where :math:`s_i` is the position of the channel along its cable segment, the
+    gauge ends at the ends of the segment, and the depth :math:`z(s)` is linear
+    between the channels.
+    """
+    weights = (np.abs(station_coords[:, 2] - fs_depth) <= fs_deviation).astype(float)
+    for group_indices, gauge_length in _das_groups_from_geometry(geometry_df):
+        group_coords = station_coords[group_indices]
+        for segment in _split_das_segments(group_coords):
+            coords = group_coords[segment]
+            depths = coords[:, 2]
+            positions = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))))
+            # The gauge of each channel, ending at the ends of the segment
+            starts = np.maximum(positions - 0.5 * gauge_length, positions[0])
+            stops = np.minimum(positions + 0.5 * gauge_length, positions[-1])
+            # The largest distance from the free surface over the gauge is at one of
+            # its ends or at a channel within it
+            ends = np.maximum(np.abs(np.interp(starts, positions, depths) - fs_depth),
+                              np.abs(np.interp(stops, positions, depths) - fs_depth))
+            offsets = np.abs(depths - fs_depth)
+            first = np.searchsorted(positions, starts, side='left')
+            last = np.searchsorted(positions, stops, side='right')
+            largest = np.array([max(end, offsets[i:j].max(initial=0.0))
+                                for end, i, j in zip(ends, first, last)])
+            weights[group_indices[segment]] = (largest <= fs_deviation).astype(float)
+    return weights
+
+
 def compute_free_surface_coefficients(station_coords: np.ndarray,
                                       grid_coords: np.ndarray,
                                       station_coords_on_surface: np.ndarray = None,
                                       fs_mode: str = 'auto',
                                       fs_level: float = 0.0,
-                                      fs_deviation: float = 1.0):
+                                      fs_deviation: float = 1.0,
+                                      geometry_df: Optional[pd.DataFrame] = None):
     r"""
     Compute free surface amplification coefficients for each station and grid point.
 
@@ -882,6 +959,12 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
     near-normal incidence. The coefficient is applied per station, so that a
     geometry combining surface receivers with receivers at depth is treated
     correctly.
+
+    A DAS channel records the strain along the fiber, which the free surface doubles
+    along a horizontal fiber, but not along a fiber that leaves the surface. A DAS
+    channel is therefore on the free surface only if its cable stays within
+    ``fs_deviation`` of the free surface level over the whole gauge length of the
+    channel. The DAS channels and their gauge lengths come from ``geometry_df``.
 
     Parameters
     ----------
@@ -902,12 +985,17 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         correction is never applied. If ``'auto'``, ``station_coords_on_surface``
         is used when available, otherwise stations are considered to be on the
         free surface when their Z coordinate deviates from the free surface level
-        by no more than ``fs_deviation``.
+        by no more than ``fs_deviation``; for a DAS channel, this must hold over
+        its whole gauge length.
     fs_level : :obj:`float`, optional, default: 0.0
         Level of the free surface in metres above the reference level.
     fs_deviation : :obj:`float`, optional, default: 1.0
         Permitted deviation from the free surface level in metres, must be
         non-negative.
+    geometry_df : :obj:`pandas.DataFrame`, optional
+        Geometry with the rows of ``station_coords``, used to find the DAS channels
+        and their gauge lengths, also in a combined geometry. If ``None``, every
+        receiver is treated as a station.
 
     Returns
     -------
@@ -921,7 +1009,8 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
     ValueError
         If ``fs_level`` is not a scalar, ``fs_deviation`` is negative,
         ``station_coords_on_surface`` has the wrong shape or values outside
-        [0, 1], or ``fs_mode`` is not one of the supported modes.
+        [0, 1], ``geometry_df`` and ``station_coords`` differ in the number of
+        receivers, or ``fs_mode`` is not one of the supported modes.
 
     Notes
     -----
@@ -954,15 +1043,18 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         if np.any((surface_weights < 0) | (surface_weights > 1)):
             raise ValueError("station_coords_on_surface must contain only values in the range [0, 1].")
 
+    if geometry_df is not None and len(geometry_df) != n_stations:
+        raise ValueError("Geometry and station coordinates must have the same number of stations.")
+
     # Simple free-surface approximation: amplitudes are doubled at the surface
     full_fs_coef = 2.0
 
     # Decide how much of the full amplification applies to each station
     if fs_mode == 'auto':
         if surface_weights is None:
-            surface_weights = (np.abs(station_coords[:, 2] - fs_depth) <= fs_deviation).astype(float)
+            surface_weights = _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation)
     elif fs_mode == 'on':
-        surface_weights = (np.abs(station_coords[:, 2] - fs_depth) <= fs_deviation).astype(float)
+        surface_weights = _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation)
     elif fs_mode == 'off':
         surface_weights = np.zeros(n_stations, dtype=float)
     else:
