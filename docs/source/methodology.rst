@@ -494,6 +494,7 @@ where :math:`M_0` is the seismic moment.
 
 PyNetDesign computes minimal moment magnitude of an event, which will theoretically produce amplitudes on receivers necessary for the event detection. 
 Amplitude levels for the event detection are dependent on local noise levels and signal-to-noise ratio necessary for particular detection method.
+No event can occur above the free surface, so grid points above the free surface level :math:`z_{fs}` (Section :ref:`free_surface_boundary_condition`) get no magnitude.
 
 .. _homogeneous_medium:
 

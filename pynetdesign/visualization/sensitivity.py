@@ -26,6 +26,7 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
                            use_warnings: bool=True):
     r"""
     Plots magnitude sensitivity in map or side view with stations plotted as non-filled triangles with name labels.
+    Cells without a magnitude (NaN) are drawn in gray.
     
     Parameters
     ----------
@@ -45,7 +46,7 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
         Colorbar title (default: '$M_w$')
     clb_range : :obj:`tuple`, optional
         Colorbar range (default: automatic)
-    dcolormap : :obj:`str` or :obj:`matplotlib.colors.Colormap`, default: 'cmc.batlow'
+    dcolormap : :obj:`str` or :obj:`matplotlib.colors.Colormap`, default: 'cmc.bilbao'
         Data colormap to use for the plot
     plt_style : :obj:`str`, {'contourf','imshow'}, optional, default: 'contourf'
         Plot style
@@ -104,6 +105,10 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     else:
         raise ValueError(f"Colormap type is unknown: {dcolormap}")
 
+    # Gray for the cells without a magnitude (NaN). with_extremes returns a copy,
+    # so a colormap passed in does not change
+    cmap = cmap.with_extremes(bad='gray')
+
     # Check plot
     if plt_style not in ('contourf','imshow'):
         raise ValueError("Unknown plot style: " + plt_style)
@@ -151,6 +156,13 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     
     # Transpose data for plotting
     pdata = np.transpose(sens_data)
+
+    # imshow draws the cells without a magnitude in the gray of the colormap, and contourf
+    # leaves them unfilled, so that they show the gray background of the axes
+    if np.isnan(pdata).any():
+        if use_warnings:
+            warnings.warn("Data contains NaN values. They will be plotted in gray.")
+        ax.set_facecolor('gray')
 
     # Check and set colorbar range
     vmin = vmax = None

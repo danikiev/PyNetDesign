@@ -89,6 +89,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         correctly. See :func:`~pynetdesign.modelling.utils.compute_free_surface_coefficients`.
     fs_level : :obj:`float`, optional, default: None (0.0)
         Level of the free surface in metres above the reference level.
+        Grid points above it get no magnitude (NaN).
     fs_deviation : :obj:`float`, optional, default: None (1.0)
         Permitted deviation from the free surface level in metres. A DAS channel
         must stay within it over its whole gauge length.
@@ -290,6 +291,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                  fs_coef=fs_coef_s)
                 for phase in s_phases]
         Mw_min_stations[1] = mw_s[0] if len(mw_s) == 1 else np.fmin(mw_s[0], mw_s[1])
+
+    # No event can occur above the free surface, so the grid points there get no magnitude
+    Mw_min_stations[:, grid_coords[:, 2] < -fs_level, :] = np.nan
 
     # Return depending on the request
     if return_stations:
