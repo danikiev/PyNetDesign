@@ -319,6 +319,9 @@ borehole DAS cable, with :func:`~pynetdesign.modelling.io.combine_geometry`:
 
 Each contributing geometry keeps its own noise type and gauge length, and the
 per-receiver thresholds are concatenated before the network criterion is applied.
+Compute a combined geometry with :func:`~pynetdesign.modelling.core.get_mag_sensitivity`,
+which computes each geometry on its own: :func:`~pynetdesign.modelling.homo.mag_sensitivity_grid`
+takes a single geometry.
 
 ----
 

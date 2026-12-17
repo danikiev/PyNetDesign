@@ -1162,12 +1162,13 @@ def geometry_requires_receiver_projection(geometry_df: Optional[pd.DataFrame]) -
 
     A DAS geometry, identified by the presence of a gauge length, always requires
     projection onto the local cable tangent. A station geometry requires projection
-    only if at least one station records a single vertical component.
+    only if at least one station records a single vertical component. A combined
+    geometry requires projection if one of its geometries does.
 
     Parameters
     ----------
     geometry_df : :obj:`pandas.DataFrame` or ``None``
-        Geometry DataFrame.
+        Geometry DataFrame, single or combined.
 
     Returns
     -------
@@ -1176,6 +1177,9 @@ def geometry_requires_receiver_projection(geometry_df: Optional[pd.DataFrame]) -
     """
     if geometry_df is None:
         return False
+    if is_combined_geometry(geometry_df):
+        return any(geometry_requires_receiver_projection(geometry_df.recover(geometry_name))
+                   for geometry_name in geometry_df.get_names())
     if geometry_df.attrs.get('gauge_length') is not None:
         return True
     if 'Components' not in geometry_df.columns:
@@ -1216,7 +1220,8 @@ def get_phase_station_directionality(station_coords: np.ndarray,
         Phases to compute coefficients for. Must be drawn from 'P', 'SV' and 'SH'.
     geometry_df : :obj:`pandas.DataFrame`, optional
         Geometry DataFrame, used to detect a DAS geometry from its gauge length and
-        to read a ``Components`` column for station geometries. If ``None``,
+        to read a ``Components`` column for station geometries. Each geometry of a
+        combined geometry gets the coefficients that it gets alone. If ``None``,
         projection onto the local tangent is used.
     force_tangent : :obj:`bool`, optional, default: ``False``
         Force projection onto the local tangent even when ``geometry_df`` describes
@@ -1274,6 +1279,24 @@ def get_phase_station_directionality(station_coords: np.ndarray,
     if geometry_df is not None:
         if len(geometry_df) != len(station_coords):
             raise ValueError("Geometry and station coordinates must have the same number of stations.")
+        # Each geometry of a combined geometry gets the coefficients that it gets alone
+        if is_combined_geometry(geometry_df):
+            sources = geometry_df.index.get_level_values('source')
+            result = {phase: np.full((len(grid_coords), len(station_coords)), np.nan) for phase in phases}
+            fiber_cosines = np.full((len(grid_coords), len(station_coords)), np.nan)
+            for geometry_name in geometry_df.get_names():
+                rows = np.nonzero(sources == geometry_name)[0]
+                part = get_phase_station_directionality(station_coords[rows], grid_coords, phases=phases,
+                                                        geometry_df=geometry_df.recover(geometry_name),
+                                                        force_tangent=force_tangent,
+                                                        strict_nan_check=strict_nan_check,
+                                                        return_fiber_cosines=return_fiber_cosines)
+                coefficients = part[0] if return_fiber_cosines else part
+                for phase in phases:
+                    result[phase][:, rows] = coefficients[phase]
+                if return_fiber_cosines:
+                    fiber_cosines[:, rows] = part[1]
+            return (result, fiber_cosines) if return_fiber_cosines else result
         has_gauge_length = geometry_df.attrs.get('gauge_length') is not None
         has_components = 'Components' in geometry_df.columns
         if has_gauge_length:

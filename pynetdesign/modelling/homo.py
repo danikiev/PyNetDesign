@@ -49,7 +49,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     velocity_df : :obj:`pandas.DataFrame`
         Velocity model DataFrame
     geometry_df : :obj:`pandas.DataFrame`, optional
-        Geometry DataFrame, use if station_coords is None
+        Geometry DataFrame of a single geometry, use if station_coords is None.
+        For a combined geometry, use :func:`~pynetdesign.modelling.core.get_mag_sensitivity`,
+        which computes each geometry on its own.
     station_coords : :obj:`numpy.ndarray`, optional
         Array of station coordinates [[xr1, yr1, zr1], [xr2, yr2, zr2], ...], use if geometry_df is None
     min_amps_p : :obj:`numpy.ndarray`, optional
@@ -119,6 +121,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     ValueError :
         if both station_coords and geometry_df are not None or None
     ValueError :
+        if geometry_df is a combined geometry
+    ValueError :
         if there is inconsistency in P/S wave parameters
     ValueError :
         if number of minimal measurable amplitudes do not match number of stations
@@ -138,6 +142,11 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
 
     if (station_coords is not None and geometry_df is not None) or (station_coords is None and geometry_df is None):
         raise ValueError("You must provide either `station_coords` or `geometry_df`, but not both.")
+
+    # A combined geometry has no amplitude type and no gauge length of its own
+    if geometry_df is not None and is_combined_geometry(geometry_df):
+        raise ValueError("mag_sensitivity_grid takes a single geometry. For a combined geometry, use "
+                         "get_mag_sensitivity, which computes each geometry on its own.")
 
     # Get station coordinates from geometry
     if station_coords is None:
