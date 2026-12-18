@@ -140,7 +140,7 @@ for value, name in enumerate(('P decides', 'S decides', 'only P')):
 # Plot the detection with the P or the S wave
 # ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-colors = {'P': '#1f77b4', 'S': '#ff7f0e', 'only P': '#7b4fa0'}
+colors = {'P': '#0072b2', 'S': '#e69f00', 'only P': '#cc79a7'}
 ink = '#333333'
 
 fig = plt.figure(figsize=(13, 10.5), constrained_layout=True)
@@ -231,7 +231,7 @@ plt.show()
 #   ``'P or S'`` gives that of P.
 # * Panel (c): on the slice through the axis of the cable, ``'P or S'`` takes
 #   S in most cells. It takes P in a cone below the cable, and P alone on the
-#   axis (purple), where ``'P and S'`` gives no magnitude.
+#   axis (pink), where ``'P and S'`` gives no magnitude.
 
 #%%
 
