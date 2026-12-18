@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `das_record_response`, the gauge response of a DAS channel for the pulse of an event, which interpolates a table that ships with the package, and `das_record_table`, which computes the table again (#13). Also `das_gauge_lengths`, the option `return_fiber_cosines` of `get_phase_station_directionality`, and the optional arguments `gauge_length` and `apparent_slowness` of `calculate_M0`
+- `stress_drop`, an option of `DetectionParameters` and `mag_sensitivity_grid` with which the corner frequencies of the P and S waves follow the seismic moment of the event, with the source model of Madariaga (1976) and the omega-squared source spectrum (#17). The detectable magnitude of a receiver is then that of the event whose own corner frequency gives it the detection amplitude. Also `calculate_corner_frequency`, `check_stress_drop` and `solve_threshold_moment`, the optional argument `omega_squared` of `calculate_M0`, and example 11, which explains the option on a station and a DAS channel and maps how it changes the magnitude sensitivity of a station network and of a DAS cable
 
 ### Changed
 
 - `pyproject.toml` declares `requires-python = ">=3.10"` without the upper limit `<3.13`, so PyNetDesign also installs on Python 3.13, 3.14 and 3.15, and the tests run on Python 3.10 to 3.15
+- examples 2 to 6 and 8 to 10 use the peak frequency of each arrival instead of the fixed frequency of 10 Hz, as examples 1 and 7 already did, so that they can also run with `stress_drop` (#17). Their detectable magnitudes change by -0.47 to +0.26: the peak frequency is above 10 Hz close to the receivers and below it far from them
 
 ### Removed
 

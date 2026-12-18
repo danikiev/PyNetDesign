@@ -131,6 +131,9 @@ Magnitudes and amplitudes
 
    calculate_Mw
    calculate_seismic_moment
+   calculate_corner_frequency
+   check_stress_drop
+   solve_threshold_moment
    get_scaling_displacement
    retrieve_min_amps
 

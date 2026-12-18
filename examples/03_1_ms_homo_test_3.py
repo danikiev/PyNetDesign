@@ -93,7 +93,7 @@ _ = pndvis.geometry.plot_stations_view(geometry_df,
 # ----------------------------------------
 
 # Specify source parameters
-frequency = 10 # Hz
+frequency = None # Automatic peak frequency computation
 
 # Minimum S/N for detection on individual channel
 min_SNR_p = 2

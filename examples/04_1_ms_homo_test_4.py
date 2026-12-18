@@ -153,7 +153,7 @@ Q_s = velocity_df.at[0,'Qs']
 print("density, v_p, Q_p, v_s, Q_s:",density,v_p,Q_p,v_s,Q_s)
 
 # Specify source paramerers
-frequency = 10 # Hz
+frequency = None # Automatic peak frequency computation
 
 # Minimum S/N for detection on individual channel
 min_SNR_p = 2

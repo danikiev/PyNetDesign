@@ -29,7 +29,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                          use_station_directionality: bool = False,
                          return_stations: bool = False,
                          strict_nan_check: bool = False,
-                         amps_type: str = None):
+                         amps_type: str = None,
+                         stress_drop: float = None):
 
     r"""
     Computes magnitude sensitivity - the minimum moment magnitude (Mw) of a microseismic event
@@ -78,9 +79,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     f_s : :obj:`float`, optional
         Frequency of the S wave (Hz)
     f_p_corner : :obj:`float`, optional
-        Corner frequency of the P wave (Hz)
+        Corner frequency of the P wave (Hz), 100 Hz if None and ``stress_drop`` is None
     f_s_corner : :obj:`float`, optional
-        Corner frequency of the S wave (Hz)
+        Corner frequency of the S wave (Hz), 100 Hz if None and ``stress_drop`` is None
     wave_mode: :obj:`str`, optional, default: 'PS'
         Wave mode to use, can be 'P', 'SV', 'SH', 'S' or 'PS'
     fs_mode : :obj:`str`, optional, default: 'auto'
@@ -106,6 +107,16 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         flag to check if NaN values appear in the result
     amps_type : :obj:`str`, optional, default: None
         Type of amplitudes, can be 'displacement', 'velocity', 'acceleration', 'strain rate', 'strain'.
+    stress_drop : :obj:`float`, optional, default: None
+        Stress drop of the source (Pa). If given, the corner frequencies follow the
+        magnitude of the event with the source model of Madariaga (1976), in place of
+        ``f_p_corner`` and ``f_s_corner``, which must then be None, as must ``f_p``
+        and ``f_s``. The source spectrum at the representative frequency is then that
+        of the omega-squared model, and the minimum moment magnitude of each station
+        is that of the event whose own corner frequency gives it the detection
+        amplitude; see :func:`~pynetdesign.modelling.utils.solve_threshold_moment`
+        and Section :ref:`corner_frequency` of the methodology. If None, the corner
+        frequencies are fixed.
 
     Returns
     -------
@@ -132,6 +143,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         if radiation pattern factor for P or S wave is less or equal to 0 or higher than 1
     ValueError :
         if number of minimal measurable amplitudes does not match number of stations
+    ValueError :
+        if stress_drop is not a finite positive number, or if it is given together with
+        corner frequencies or frequencies of the phases
     RuntimeError :
         if strict_nan_check is True and NaN appears in the result
 
@@ -181,6 +195,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     wave_mode = normalize_wave_mode(wave_mode)
     phases = wave_mode_phases(wave_mode)
     s_phases = wave_mode_s_phases(wave_mode)
+
+    # With a stress drop, the corner frequencies follow the magnitude of the event
+    check_stress_drop(stress_drop, f_p_corner=f_p_corner, f_s_corner=f_s_corner, f_p=f_p, f_s=f_s)
 
     # Check the free surface parameters
     if fs_level is None:
@@ -258,21 +275,27 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
 
     # Helper function to calculate Mw_min for a given phase
     def calculate_Mw_min(f, fcorner, v, Q, phase, min_amps, fs_coef):
-        M0 = calculate_M0(density=density,
-                          v=v,
-                          Q=Q,
-                          rad_pattern=resolve_radiation_pattern(phase,
-                                                                rad_pattern_p=rad_pattern_p,
-                                                                rad_pattern_s=rad_pattern_s,
-                                                                rad_patterns=rad_patterns),
-                          r=distances,
-                          amps = min_amps * directionality[phase] / fs_coef,
-                          f=f,
-                          fcorner=fcorner,
-                          amps_type=amps_type,
-                          gauge_length=gauge_lengths if das_channels else None,
-                          apparent_slowness=fiber_cosines / v if das_channels else None)
-        return calculate_Mw(M0)
+        def moment_at_corner(fcorner):
+            return calculate_M0(density=density,
+                                v=v,
+                                Q=Q,
+                                rad_pattern=resolve_radiation_pattern(phase,
+                                                                      rad_pattern_p=rad_pattern_p,
+                                                                      rad_pattern_s=rad_pattern_s,
+                                                                      rad_patterns=rad_patterns),
+                                r=distances,
+                                amps = min_amps * directionality[phase] / fs_coef,
+                                f=f,
+                                fcorner=fcorner,
+                                amps_type=amps_type,
+                                gauge_length=gauge_lengths if das_channels else None,
+                                apparent_slowness=fiber_cosines / v if das_channels else None,
+                                omega_squared=stress_drop is not None)
+        if stress_drop is None:
+            return calculate_Mw(moment_at_corner(fcorner))
+        # The corner frequency of the event at the threshold follows the threshold itself
+        return calculate_Mw(solve_threshold_moment(
+            moment_at_corner, lambda m0: calculate_corner_frequency(m0, v_s, stress_drop, phase)))
 
     # Preallocate array for Mw_min calculations
     # Shape: (2, n_grid_points, n_stations) where index 0 is for P waves, 1 for S waves
@@ -382,7 +405,8 @@ def calculate_M0(density: float,
                  fcorner: float = None,
                  amps_type: str='displacement',
                  gauge_length: Optional[np.ndarray] = None,
-                 apparent_slowness: Optional[np.ndarray] = None):
+                 apparent_slowness: Optional[np.ndarray] = None,
+                 omega_squared: bool = False):
     r"""
     Calculates the seismic moment :math:`M_0` in a homogeneous medium given the density :math:`\rho`, wave velocity :math:`v`, distance from the source :math:`r` and the displacement amplitude spectrum :math:`\left|U(f)\right|` using:
 
@@ -392,6 +416,8 @@ def calculate_M0(density: float,
     where :math:`R` is the provided radiation pattern factor and the exponential term corrects
     for the intrinsic attenuation accumulated along the ray path. For a DAS channel, the
     seismic moment is also divided by its gauge response :math:`G` (see ``gauge_length``).
+    With ``omega_squared``, it is also multiplied by :math:`1 + (f/f_c)^2`, the inverse of the
+    source spectrum of the omega-squared model at :math:`f` relative to its plateau.
 
     The amplitudes passed in ``amps`` are the displacement amplitude spectrum
     :math:`\left|U(f)\right|`. Amplitudes of another type are converted to it with the
@@ -431,8 +457,9 @@ def calculate_M0(density: float,
         If ``r`` is an array, ``amps`` must be an array of the same shape.
     f : :obj:`float`, optional, default: ``None``
         Frequency. If ``None``, peak frequency is computed from the model
-    fcorner : :obj:`float`, optional, default: ``None``
-        Corner frequency, limit for peak frequency.
+    fcorner : :obj:`float` or :obj:`numpy.ndarray`, optional, default: ``None``
+        Corner frequency, limit for peak frequency. An array must broadcast to the
+        shape of ``r``.
     amps_type : :obj:`str`, optional, default: ``displacement``
         Type of amplitudes in ``amps``, can be 'displacement', 'velocity', 'acceleration', 'strain rate', 'strain'.
         Used for scaling of amplitudes in case ``f`` is ``None``.
@@ -449,6 +476,12 @@ def calculate_M0(density: float,
     apparent_slowness : :obj:`numpy.ndarray`, optional, default: ``None``
         Apparent slowness along the fiber, :math:`|\mathbf n\cdot\boldsymbol\tau|/v`
         (s/m), of the shape of ``r``. Required with ``gauge_length``.
+    omega_squared : :obj:`bool`, optional, default: ``False``
+        Take the source spectrum of the omega-squared model at the representative
+        frequency :math:`f`, :math:`1/(1 + (f/f_c)^2)` of its plateau, so that
+        :math:`M_0` is :math:`1 + (f/f_c)^2` times larger, as with a corner frequency
+        from the magnitude of the event (Section :ref:`corner_frequency` of the
+        methodology). If ``False``, the source spectrum is flat.
 
     Returns
     -------
@@ -513,6 +546,11 @@ def calculate_M0(density: float,
     if gauge_length is not None:
         record = 'displacement' if amps_type == 'strain' else 'velocity'
         M0 = M0 / das_record_response(fcorner, t_star, gauge_length, apparent_slowness, record=record)
+
+    # Source spectrum of the omega-squared model at the representative frequency,
+    # relative to its plateau
+    if omega_squared:
+        M0 = M0 * (1 + (fpeak / fcorner)**2)
 
     return M0
 

@@ -5,7 +5,7 @@ from fractions import Fraction
 from functools import lru_cache
 from math import gcd
 from pathlib import Path
-from typing import Union, Optional
+from typing import Callable, Union, Optional
 import warnings
 
 from pynetdesign.modelling.io import is_combined_geometry
@@ -27,6 +27,10 @@ RAD_PATTERN_SH_DEFAULT = float(np.sqrt(1.0 / 6.0))    # approx 0.408
 DAS_RECORD_X = np.geomspace(1e-4, 30.0, 113)
 DAS_RECORD_Y = np.geomspace(1e-3, 30.0, 91)
 DAS_RECORD_TABLE_FILE = Path(__file__).with_name("das_record_table.npz")
+
+# Constants k of the corner frequency f_c = k beta / r_0 of the source model of
+# Madariaga (1976), for the P and the S wave, see calculate_corner_frequency
+MADARIAGA_CORNER_CONSTANTS = {"P": 0.32, "S": 0.21}
 
 
 def normalize_wave_mode(wave_mode: str) -> str:
@@ -273,6 +277,175 @@ def calculate_seismic_moment(Mw):
     M0 = 10**((3/2)*Mw + 9.1)
 
     return M0
+
+def calculate_corner_frequency(seismic_moment, shear_velocity, stress_drop: float, phase: str):
+    r"""
+    Calculates the corner frequency of an event from its seismic moment with the
+    source model of :cite:t:`Madariaga1976`:
+
+    .. math::
+
+        f_c = k\,\frac{\beta}{r_0}, \qquad
+        r_0 = \left(\frac{7 M_0}{16\,\Delta\sigma}\right)^{1/3},
+
+    where :math:`\beta` is the S-wave velocity at the source, :math:`\Delta\sigma`
+    is the stress drop, :math:`r_0` is the radius of a circular crack
+    :cite:p:`Eshelby1957`, and :math:`k = 0.32` for the P wave and :math:`0.21`
+    for the S wave. See Section :ref:`corner_frequency` of the methodology.
+
+    Parameters
+    ----------
+    seismic_moment : array_like
+        Seismic moment :math:`M_0` (N m).
+    shear_velocity : array_like
+        S-wave velocity at the source (m/s), for the P and the S wave alike.
+    stress_drop : :obj:`float`
+        Stress drop :math:`\Delta\sigma` (Pa).
+    phase : :obj:`str`
+        ``'P'``, or ``'S'``, ``'SV'`` or ``'SH'`` for the S wave.
+
+    Returns
+    -------
+    fc : array_like
+        Corner frequency (Hz).
+
+    Raises
+    ------
+    ValueError
+        If ``phase`` is not ``'P'``, ``'S'``, ``'SV'`` or ``'SH'``.
+    """
+    phase = normalize_wave_mode(phase)
+    if phase == "PS":
+        raise ValueError("The corner frequency is defined for P, S, SV and SH.")
+    k = MADARIAGA_CORNER_CONSTANTS["P" if phase == "P" else "S"]
+    radius = np.cbrt(7.0 * np.asarray(seismic_moment, dtype=float) / (16.0 * stress_drop))
+    return k * shear_velocity / radius
+
+def check_stress_drop(stress_drop, f_p_corner=None, f_s_corner=None, f_p=None, f_s=None):
+    r"""
+    Checks the stress drop of the source model. With a stress drop, the corner
+    frequencies follow the magnitude of the event (:func:`calculate_corner_frequency`),
+    so it cannot be given together with fixed corner frequencies or with fixed
+    frequencies of the phases.
+
+    Parameters
+    ----------
+    stress_drop : :obj:`float` or None
+        Stress drop (Pa), or ``None`` for the fixed corner frequencies.
+    f_p_corner, f_s_corner : :obj:`float`, optional
+        Fixed corner frequencies of the P and S waves (Hz).
+    f_p, f_s : :obj:`float`, optional
+        Fixed frequencies of the P and S waves (Hz).
+
+    Raises
+    ------
+    ValueError
+        If the stress drop is not a finite positive number, or if it is given
+        together with corner frequencies or frequencies of the phases.
+    """
+    if stress_drop is None:
+        return
+    if (isinstance(stress_drop, (bool, np.bool_)) or not isinstance(stress_drop, (int, float, np.integer, np.floating))
+            or not (np.isfinite(stress_drop) and stress_drop > 0)):
+        raise ValueError("Stress drop must be a finite positive number (Pa)")
+    if f_p_corner is not None or f_s_corner is not None:
+        raise ValueError("Give either the corner frequencies (f_p_corner, f_s_corner) or stress_drop, not both: "
+                         "with stress_drop, the corner frequencies follow the magnitude of the event")
+    if f_p is not None or f_s is not None:
+        raise ValueError("stress_drop cannot be used with fixed frequencies of the phases (f_p, f_s)")
+
+def solve_threshold_moment(moment_at_corner: Callable,
+                           corner_of_moment: Callable,
+                           tolerance: float = 1e-12,
+                           max_iterations: int = 200) -> np.ndarray:
+    r"""
+    Calculates the smallest detectable seismic moment of every receiver when the
+    corner frequency follows the seismic moment of the event.
+
+    ``moment_at_corner(fc)`` gives the smallest seismic moment
+    :math:`M_0^{\min}(f_c)` whose phase reaches the detection amplitude on the
+    receiver with the corner frequency ``fc``, and ``corner_of_moment(M0)`` gives
+    the corner frequency of an event of seismic moment ``M0``
+    (:func:`calculate_corner_frequency`). The threshold is the fixed point
+    :math:`M_0 = M_0^{\min}(f_c(M_0))`, the root of the residual
+    :math:`h(u) = \ln M_0^{\min}(f_c(e^u)) - u` of :math:`u = \ln M_0`. A change of
+    :math:`u` changes :math:`\ln M_0^{\min}(f_c(e^u))` by at most 2/3 of it, so the
+    root is unique and :math:`h` decreases (Section :ref:`corner_frequency` of the
+    methodology).
+
+    The iteration starts from the threshold with a corner frequency of 100 Hz. Its
+    first step is the plain step :math:`u + h(u)`, and the next steps are secant
+    steps :math:`u_{n+1} = u_n - h_n (u_n - u_{n-1}) / (h_n - h_{n-1})`, which need
+    fewer evaluations of ``moment_at_corner``. Where the secant slope
+    :math:`(h_n - h_{n-1}) / (u_n - u_{n-1})` is not between -2 and 0, the step is
+    the plain step. Where a secant step gives an undefined threshold, the receiver
+    takes the plain step from the point before it instead.
+
+    A threshold that becomes undefined (NaN, zero or infinite) at a plain step is
+    undefined (NaN): the receiver cannot record the event at its own threshold,
+    and the convergence test leaves it out. This is the case of a DAS channel
+    nearly perpendicular to the ray: its threshold is very large, and the small
+    corner frequency of that threshold brings its gauge response below
+    :math:`10^{-8}` (:func:`das_record_response`). Undefined, zero and infinite
+    thresholds at the start stay as they are.
+
+    Parameters
+    ----------
+    moment_at_corner : callable
+        Smallest detectable seismic moment of every receiver for a corner
+        frequency, or for an array of corner frequencies of the shape of the result.
+    corner_of_moment : callable
+        Corner frequency for an array of seismic moments.
+    tolerance : :obj:`float`, optional, default: 1e-12
+        Largest change of :math:`\ln M_0` of any receiver at the last step.
+    max_iterations : :obj:`int`, optional, default: 200
+        Largest number of steps.
+
+    Returns
+    -------
+    M0 : :obj:`numpy.ndarray`
+        Smallest detectable seismic moment of every receiver.
+
+    Raises
+    ------
+    RuntimeError
+        If the iteration does not converge.
+    """
+    m0 = np.asarray(moment_at_corner(100.0), dtype=float)
+
+    def residual(u):
+        return np.log(np.asarray(moment_at_corner(corner_of_moment(np.exp(u))), dtype=float)) - u
+
+    active = np.isfinite(m0) & (m0 > 0)
+    lost = np.zeros(m0.shape, dtype=bool)
+    secant = np.zeros(m0.shape, dtype=bool)
+    u = np.log(np.where(active, m0, 1.0))
+    u_prev = h_prev = None
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        for _ in range(max_iterations):
+            h = residual(u)
+            # A secant step to an undefined threshold: the plain step from the
+            # point before it instead
+            retry = active & secant & ~np.isfinite(h)
+            if retry.any():
+                u = np.where(retry, u_prev + h_prev, u)
+                h = np.where(retry, residual(u), h)
+            # A threshold that becomes undefined at a plain step stays undefined
+            undefined = active & ~np.isfinite(h)
+            lost |= undefined
+            active &= ~undefined
+            if u_prev is None:
+                step = h
+            else:
+                slope = (h - h_prev) / (u - u_prev)
+                secant = active & (slope > -2.0) & (slope < 0.0)
+                step = np.where(secant, -h / slope, h)
+            step = np.where(active, step, 0.0)
+            if np.all(np.abs(step[active]) <= tolerance):
+                return np.where(active, np.exp(np.where(active, u + step, 0.0)), np.where(lost, np.nan, m0))
+            u_prev, h_prev = u, h
+            u = u + step
+    raise RuntimeError("The smallest detectable seismic moment did not converge")
 
 def reshape_data(data: np.ndarray,
                  x: np.ndarray,

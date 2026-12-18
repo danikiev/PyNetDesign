@@ -1,5 +1,7 @@
 import numpy as np
 
+from pynetdesign.modelling.utils import check_stress_drop
+
 # Detection modes for the free surface correction
 VALID_FS_MODES = ('auto', 'on', 'off')
 
@@ -26,8 +28,10 @@ class DetectionParameters:
         If ``None``, the peak frequency is computed from the model.
     f_p_corner : :obj:`float`, optional, default: ``None`` (100 Hz)
         Corner frequency of the P wave (Hz), limiting the peak frequency.
+        Stays ``None`` with ``stress_drop``.
     f_s_corner : :obj:`float`, optional, default: ``None`` (100 Hz)
         Corner frequency of the S wave (Hz), limiting the peak frequency.
+        Stays ``None`` with ``stress_drop``.
     fs_mode : :obj:`str`, optional, default: ``None`` (``'auto'``)
         Free surface correction mode, one of ``'auto'``, ``'on'`` or ``'off'``.
         In ``'auto'`` mode the correction is applied to receivers that are within
@@ -43,6 +47,11 @@ class DetectionParameters:
         Deprecated override kept for backward compatibility. ``True`` maps to
         ``fs_mode='on'`` and ``False`` to ``fs_mode='off'``. If ``None``, ``fs_mode``
         is used.
+    stress_drop : :obj:`float`, optional
+        Stress drop of the source (Pa). If given, the corner frequencies follow the
+        magnitude of the event (Section :ref:`corner_frequency` of the methodology),
+        and ``f_p_corner``, ``f_s_corner``, ``f_p`` and ``f_s`` must be ``None``.
+        If ``None``, the corner frequencies are fixed.
 
     Notes
     -----
@@ -64,7 +73,8 @@ class DetectionParameters:
                  fs_mode: str=None,
                  fs_level: float=None,
                  fs_deviation: float=None,
-                 free_surface: bool=None):
+                 free_surface: bool=None,
+                 stress_drop: float=None):
 
         self.min_SNR_p = min_SNR_p
         self.min_SNR_s = min_SNR_s
@@ -78,6 +88,7 @@ class DetectionParameters:
         self.fs_level = fs_level
         self.fs_deviation = fs_deviation
         self.free_surface = free_surface
+        self.stress_drop = stress_drop
 
     def validate(self):
 
@@ -101,16 +112,20 @@ class DetectionParameters:
             if self.f_s <= 0:
                 raise ValueError("S-wave frequency must be positive")
 
+        # With a stress drop, the corner frequencies follow the magnitude of the event
+        check_stress_drop(self.stress_drop, f_p_corner=self.f_p_corner, f_s_corner=self.f_s_corner,
+                          f_p=self.f_p, f_s=self.f_s)
+
         if self.f_p_corner is not None:
             if self.f_p_corner <= 0:
                 raise ValueError("P-wave corner frequency must be positive")
-        else:
+        elif self.stress_drop is None:
             self.f_p_corner = 100
 
         if self.f_s_corner is not None:
             if self.f_s_corner <= 0:
                 raise ValueError("S-wave corner frequency must be positive")
-        else:
+        elif self.stress_drop is None:
             self.f_s_corner = 100
 
         # The deprecated free_surface flag, when given, decides the mode.

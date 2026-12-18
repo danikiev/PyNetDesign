@@ -57,6 +57,7 @@ which is the low-frequency (plateau) level of the far-field source displacement 
 
 We assume a representative frequency :math:`f` below the corner frequency (:math:`f < f_c`, often :math:`f=f_{\mathrm{peak}}`, see Section :ref:`peak_frequency`), so the source spectrum is approximately flat, :math:`\Omega_D(f) \approx \Omega_0`.
 In this regime, the source spectral function reduces to its low-frequency limit and can be approximated as unity.
+With a corner frequency from the magnitude of the event, :math:`f` can reach :math:`f_c`, and the source spectrum of the :math:`\omega^{-2}` model replaces the flat one (Section :ref:`corner_frequency`).
 
 ----
 
@@ -128,6 +129,69 @@ Taking into account Equation :eq:`tstar_homo`, in homogeneous medium the peak am
     f_{\mathrm{peak}} = \frac{vQ}{\pi r},
 
 where :math:`v` is the body wave velocity (P- or S-wave), :math:`Q` is the attenuation factor (P- or S-wave), and :math:`r` is the distance from a source to a receiver.
+
+----
+
+.. _corner_frequency:
+
+Corner frequency from the magnitude
+===================================
+
+By default, the corner frequencies of the P and S waves are fixed, ``f_p_corner`` and ``f_s_corner`` (100 Hz), whatever the magnitude of the event.
+The corner frequency of a real event decreases with its seismic moment, so a fixed value suits only a narrow range of magnitudes.
+With ``stress_drop`` (:math:`\Delta\sigma`, in Pa), the corner frequencies follow the seismic moment :math:`M_0` of the event with the source model of :cite:t:`Madariaga1976`:
+
+.. math::
+   :label: corner_frequency_madariaga
+
+   f_c = k\,\frac{\beta}{r_0},
+   \qquad
+   r_0 = \left(\frac{7\,M_0}{16\,\Delta\sigma}\right)^{1/3},
+
+where :math:`\beta` is the S-wave velocity of the medium, for the P wave too, :math:`r_0` is the radius of a circular crack with the stress drop :math:`\Delta\sigma` :cite:p:`Eshelby1957`, and :math:`k=0.32` for the P wave and :math:`k=0.21` for the S wave, SV and SH alike (:func:`~pynetdesign.modelling.utils.calculate_corner_frequency`).
+The corner frequency decreases as :math:`M_0^{-1/3}`, that is, by a factor of about 3 per magnitude unit, and increases as :math:`\Delta\sigma^{1/3}`.
+For example, in the model of the examples, where :math:`\beta` is about 2490 m/s, an event of :math:`M_w=0` with :math:`\Delta\sigma=1` MPa has a P-wave corner frequency of about 100 Hz, the fixed default.
+With ``stress_drop``, ``f_p_corner`` and ``f_s_corner`` must be left out, as must the fixed frequencies ``f_p`` and ``f_s``.
+
+The representative frequency of a receiver is the peak frequency limited by the corner frequency of the event (Section :ref:`peak_frequency`),
+
+.. math::
+   :label: representative_frequency
+
+   f_r = \min\!\left(\frac{1}{\pi t^*},\ f_c\right),
+
+so it can reach :math:`f_c`, where the source spectrum is no longer flat.
+With ``stress_drop``, the seismic moment of Equation :eq:`seismic_moment_homogeneous` therefore includes the source spectrum of the :math:`\omega^{-2}` model at :math:`f_r`, :math:`\Omega_0 / (1 + (f_r/f_c)^2)` in place of the flat :math:`\Omega_0` of Section :ref:`spectral_conventions`:
+
+.. math::
+   :label: seismic_moment_omega_squared
+
+   M_0 = M_0^{\mathrm{flat}} \left[1 + \left(\frac{f_r}{f_c}\right)^2\right],
+
+where :math:`M_0^{\mathrm{flat}}` is the seismic moment of the flat spectrum.
+The factor is at most 2, that is, 0.2 magnitude units, at :math:`f_r = f_c`.
+With the fixed corner frequencies, the source spectrum stays flat, and the results do not change.
+
+**Threshold.**
+The smallest detectable seismic moment :math:`M_{0,i}^{\min}` of receiver :math:`i` is that of the event whose own corner frequency gives it the detection amplitude on the receiver (Section :ref:`detection_threshold`), that is, the solution of
+
+.. math::
+   :label: threshold_fixed_point
+
+   M_{0,i}^{\min} = M_{0,i}\!\left(f_c\!\left(M_{0,i}^{\min}\right)\right),
+
+where :math:`M_{0,i}(f_c)` is the seismic moment that gives the detection amplitude on the receiver with the corner frequency :math:`f_c`.
+With :math:`u = \ln M_0`, the solution is the fixed point of :math:`g(u) = \ln M_{0,i}(f_c(e^u))`.
+The corner frequency changes with the cube root of :math:`M_0`, and :math:`M_{0,i}` changes at most as fast as the square of :math:`f_c`, so a change of :math:`u` changes :math:`g` by at most 2/3 of it.
+This also holds for a DAS channel, whose gauge response :math:`G` follows :math:`f_c` through :math:`x = f_c t^*` (Section :ref:`das_strain_response`): :math:`\ln G` changes less than :math:`\ln x`.
+The fixed point is therefore unique, and a receiver records an event if and only if its seismic moment is at least :math:`M_{0,i}^{\min}`.
+
+PyNetDesign solves Equation :eq:`threshold_fixed_point` for all receivers and grid points at once (:func:`~pynetdesign.modelling.utils.solve_threshold_moment`).
+The iteration starts from the threshold with 100 Hz and takes secant steps of :math:`u`, with the plain step :math:`u \leftarrow g(u)` where a secant step is not safe.
+A receiver whose threshold becomes undefined during the iteration has no detectable magnitude.
+This happens to a DAS channel whose ray is almost perpendicular to its fiber: its threshold is very large, so the corner frequency of its threshold is very low, and its gauge response falls to zero within rounding errors, where the channel cannot record the phase.
+
+Example :ref:`sphx_glr_examples_11_1_ms_homo_test_11.py` shows how the threshold of a station and of a DAS channel follows from Equation :eq:`threshold_fixed_point`, and how the stress drop changes the magnitude sensitivity of both networks.
 
 ----
 
@@ -417,7 +481,7 @@ PyNetDesign computes the table once for both records (:func:`~pynetdesign.modell
 **Use in the detection threshold.**
 The minimum amplitude of a DAS channel (Section :ref:`detection_threshold`) is divided by :math:`G\,|\boldsymbol\tau\cdot\mathbf e_\phi|`, that is, multiplied by :math:`C_\phi/G`.
 This raises the minimum moment magnitude of the channel by :math:`\tfrac{2}{3}\log_{10}(1/G)`, for example by 0.2 for :math:`G = 0.5`.
-:math:`G` takes the corner frequency ``f_p_corner`` or ``f_s_corner`` (100 Hz by default), :math:`t^*` along the ray and the direction of the ray at the channel.
+:math:`G` takes the corner frequency ``f_p_corner`` or ``f_s_corner`` (100 Hz by default), or with ``stress_drop`` the corner frequency of the event at the threshold (Section :ref:`corner_frequency`), :math:`t^*` along the ray and the direction of the ray at the channel.
 The fixed frequencies ``f_p`` and ``f_s`` do not change :math:`G`.
 A channel with :math:`G = 0`, for a ray perpendicular to the fiber, cannot record the phase: as with a zero projection, it gives no detectable magnitude.
 Stations have :math:`G = 1`.
