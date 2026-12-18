@@ -144,6 +144,8 @@ Detectability and receiver response
    :toctree: generated/
 
    mag_detectable
+   detection_thresholds
+   normalize_detection_phases
    check_min_stations
    compute_free_surface_coefficients
    get_phase_station_directionality

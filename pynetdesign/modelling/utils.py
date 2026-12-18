@@ -12,6 +12,7 @@ from pynetdesign.modelling.io import is_combined_geometry
 
 VALID_WAVE_MODES = ("P", "SV", "SH", "S", "PS")
 S_WAVE_PHASES = ("SV", "SH")
+VALID_DETECTION_PHASES = ("P", "S", "P and S", "P or S")
 
 # Root-mean-square radiation-pattern magnitudes over the focal sphere of a
 # double-couple source, after Boore and Boatwright (1984) and Hallo and Eisner
@@ -101,6 +102,52 @@ def wave_mode_s_phases(wave_mode: str) -> tuple:
 def wave_mode_has_s(wave_mode: str) -> bool:
     r"""Return whether ``wave_mode`` includes any S-family branch."""
     return bool(wave_mode_s_phases(wave_mode))
+
+
+def normalize_detection_phases(detection_phases: str = None, wave_mode: str = "PS") -> str:
+    r"""
+    Return the canonical form of the phases that decide whether an event is detected.
+
+    ``'P'`` or ``'S'`` require the detection of the event with this phase, ``'P and S'``
+    with both phases and ``'P or S'`` with at least one of them; see Section
+    :ref:`network_detectability` of the methodology.
+
+    Parameters
+    ----------
+    detection_phases : :obj:`str`, optional, default: None
+        Phases that decide the detection, one of ``'P'``, ``'S'``, ``'P and S'``
+        (also ``'PS'``) or ``'P or S'``, in any letter case and with any whitespace
+        between the words. If ``None``, the phases of ``wave_mode``: ``'P'``, ``'S'``
+        (also for ``'SV'`` and ``'SH'``) or ``'P and S'`` (for ``'PS'``).
+    wave_mode : :obj:`str`, optional, default: ``'PS'``
+        Wave mode of the run, see :func:`normalize_wave_mode`.
+
+    Returns
+    -------
+    detection_phases : :obj:`str`
+        Canonical phases that decide the detection, one of ``'P'``, ``'S'``,
+        ``'P and S'`` or ``'P or S'``.
+
+    Raises
+    ------
+    ValueError
+        If ``detection_phases`` is not one of the supported choices, or if it needs a
+        phase that ``wave_mode`` does not compute.
+    """
+    has_p, has_s = wave_mode_has_p(wave_mode), wave_mode_has_s(wave_mode)
+    if detection_phases is None:
+        return "P and S" if has_p and has_s else ("P" if has_p else "S")
+    aliases = {"p": "P", "s": "S", "ps": "P and S", "p and s": "P and S", "p or s": "P or S"}
+    mode = aliases.get(" ".join(str(detection_phases).split()).lower())
+    if mode is None:
+        raise ValueError(
+            f"Invalid detection_phases '{detection_phases}'. Must be one of {VALID_DETECTION_PHASES}."
+        )
+    if (mode != "S" and not has_p) or (mode != "P" and not has_s):
+        raise ValueError(
+            f"detection_phases '{mode}' needs a phase that wave_mode '{wave_mode}' does not compute."
+        )
+    return mode
 
 
 def phase_radiation_pattern(phase: str) -> float:
@@ -953,29 +1000,44 @@ def retrieve_min_amps(geometry_df: pd.DataFrame,
 
     return min_amps_p, min_amps_s
 
-def mag_detectable(Mw_min_stations: np.ndarray,
-                   min_stations_p: int = None,
-                   min_stations_s: int = None,
-                   wave_mode: str = 'PS'):
+def detection_thresholds(Mw_min_stations: np.ndarray,
+                         min_stations_p: int = None,
+                         min_stations_s: int = None,
+                         wave_mode: str = 'PS') -> dict:
     r"""
     Computes detectable minimum magnitudes from magnitude sensitivities for individual stations
-    with respect to number of stations necessary for event detection using P and/or S waves.
+    for every choice of the phases that decide the detection that ``wave_mode`` allows.
+
+    The detectable magnitude of a phase is that of its ``min_stations_p``-th
+    (``min_stations_s``-th) most sensitive station, :math:`M_w^{\min,P}` and
+    :math:`M_w^{\min,S}`. ``'P and S'`` takes the larger of the two,
+    :math:`\max(M_w^{\min,P}, M_w^{\min,S})`, and ``'P or S'`` the smaller,
+    :math:`\min(M_w^{\min,P}, M_w^{\min,S})`. A station that cannot record a phase has no
+    magnitude of it (NaN), and a phase that fewer stations than required can record has no
+    detectable magnitude (NaN): it does not detect the event, so ``'P or S'`` takes the other
+    phase and ``'P and S'`` gives no magnitude. See Section :ref:`network_detectability` of
+    the methodology.
 
     Parameters
     ----------
     Mw_min_stations : :obj:`numpy.ndarray`
-        Array of computed minimum magnitudes for individual stations
+        Array of computed minimum magnitudes for individual stations of shape
+        (2, n_grid_points, n_stations), the first row for P waves and the second row for
+        S waves, as given by :func:`~pynetdesign.modelling.homo.mag_sensitivity_grid` with
+        ``return_stations=True`` or by :func:`~pynetdesign.modelling.core.get_mag_sensitivity_local`
     min_stations_p : :obj:`int`, optional, default: 3
         Minimum number of stations on which event must be detected with P waves
     min_stations_s : :obj:`int`, optional, default: 3
         Minimum number of stations on which event must be detected with S waves
     wave_mode: :obj:`str`, optional, default: 'PS'
-        Wave mode to use, can be 'P', 'SV', 'SH', 'S' or 'PS'
+        Wave mode of ``Mw_min_stations``, can be 'P', 'SV', 'SH', 'S' or 'PS'
 
     Returns
     -------
-    Mw_min_grid : :obj:`numpy.ndarray`
-        Array of detectable minimum magnitudes on the grid
+    thresholds : :obj:`dict`
+        Detectable minimum magnitudes on the grid, arrays of shape (n_grid_points,): under
+        the keys ``'P'`` and ``'S'`` for the phases of ``wave_mode``, and also under
+        ``'P and S'`` and ``'P or S'`` if ``wave_mode`` has both phases
 
     Raises
     ------
@@ -983,6 +1045,7 @@ def mag_detectable(Mw_min_stations: np.ndarray,
         if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations
     """
     wave_mode = normalize_wave_mode(wave_mode)
+    has_p, has_s = wave_mode_has_p(wave_mode), wave_mode_has_s(wave_mode)
 
     if min_stations_p is None:
         min_stations_p = 3
@@ -995,20 +1058,65 @@ def mag_detectable(Mw_min_stations: np.ndarray,
                        n_stations=Mw_min_stations.shape[2],
                        wave_mode=wave_mode)
 
-    # Compute final Mw_min_grid based on wave mode
-    if wave_mode == 'P':
-        # For P waves, find the nth smallest value (where n = min_stations_p)
-        Mw_min_grid = np.partition(Mw_min_stations[0], min_stations_p - 1, axis=1)[:, min_stations_p - 1]
-    elif wave_mode in ('S', 'SV', 'SH'):
-        # For S waves, find the nth smallest value (where n = min_stations_s)
-        Mw_min_grid = np.partition(Mw_min_stations[1], min_stations_s - 1, axis=1)[:, min_stations_s - 1]
-    else:  # wave_mode == 'PS'
-        # For both P and S waves, find the maximum of the nth smallest values for each
-        Mw_min_grid_p = np.partition(Mw_min_stations[0], min_stations_p - 1, axis=1)[:, min_stations_p - 1]
-        Mw_min_grid_s = np.partition(Mw_min_stations[1], min_stations_s - 1, axis=1)[:, min_stations_s - 1]
-        Mw_min_grid = np.maximum(Mw_min_grid_p, Mw_min_grid_s)
+    # The detectable magnitude of a phase is the nth smallest value (n = min_stations_p or
+    # min_stations_s). NaN sorts last, so a phase that fewer than n stations can record
+    # has no detectable magnitude (NaN)
+    thresholds = {}
+    if has_p:
+        thresholds['P'] = np.partition(Mw_min_stations[0], min_stations_p - 1, axis=1)[:, min_stations_p - 1]
+    if has_s:
+        thresholds['S'] = np.partition(Mw_min_stations[1], min_stations_s - 1, axis=1)[:, min_stations_s - 1]
+    if has_p and has_s:
+        # Both phases: the larger magnitude, undefined if a phase has none. At least
+        # one phase: the smaller magnitude, which leaves out a phase that has none
+        thresholds['P and S'] = np.maximum(thresholds['P'], thresholds['S'])
+        thresholds['P or S'] = np.fmin(thresholds['P'], thresholds['S'])
 
-    return Mw_min_grid
+    return thresholds
+
+def mag_detectable(Mw_min_stations: np.ndarray,
+                   min_stations_p: int = None,
+                   min_stations_s: int = None,
+                   wave_mode: str = 'PS',
+                   detection_phases: str = None):
+    r"""
+    Computes detectable minimum magnitudes from magnitude sensitivities for individual stations
+    with respect to number of stations necessary for event detection using P and/or S waves,
+    see :func:`detection_thresholds`.
+
+    Parameters
+    ----------
+    Mw_min_stations : :obj:`numpy.ndarray`
+        Array of computed minimum magnitudes for individual stations
+    min_stations_p : :obj:`int`, optional, default: 3
+        Minimum number of stations on which event must be detected with P waves
+    min_stations_s : :obj:`int`, optional, default: 3
+        Minimum number of stations on which event must be detected with S waves
+    wave_mode: :obj:`str`, optional, default: 'PS'
+        Wave mode to use, can be 'P', 'SV', 'SH', 'S' or 'PS'
+    detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
+        Phases that decide the detection, can be 'P', 'S', 'P and S' or 'P or S',
+        see :func:`normalize_detection_phases`
+
+    Returns
+    -------
+    Mw_min_grid : :obj:`numpy.ndarray`
+        Array of detectable minimum magnitudes on the grid
+
+    Raises
+    ------
+    ValueError :
+        if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations
+    ValueError :
+        if detection_phases is not valid or needs a phase that wave_mode does not compute
+    """
+    detection_phases = normalize_detection_phases(detection_phases, wave_mode)
+    thresholds = detection_thresholds(Mw_min_stations=Mw_min_stations,
+                                      min_stations_p=min_stations_p,
+                                      min_stations_s=min_stations_s,
+                                      wave_mode=wave_mode)
+
+    return thresholds[detection_phases]
 
 def check_min_stations(min_stations_p: int,
                        min_stations_s: int,

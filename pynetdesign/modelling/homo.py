@@ -30,7 +30,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                          return_stations: bool = False,
                          strict_nan_check: bool = False,
                          amps_type: str = None,
-                         stress_drop: float = None):
+                         stress_drop: float = None,
+                         detection_phases: str = None):
 
     r"""
     Computes magnitude sensitivity - the minimum moment magnitude (Mw) of a microseismic event
@@ -117,6 +118,11 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         amplitude; see :func:`~pynetdesign.modelling.utils.solve_threshold_moment`
         and Section :ref:`corner_frequency` of the methodology. If None, the corner
         frequencies are fixed.
+    detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
+        Phases that decide the detection, can be 'P', 'S', 'P and S' or 'P or S'.
+        With 'P or S', the event must be detected with at least one of the phases;
+        see :func:`~pynetdesign.modelling.utils.normalize_detection_phases` and Section
+        :ref:`network_detectability` of the methodology. Not used if return_stations = True.
 
     Returns
     -------
@@ -146,6 +152,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     ValueError :
         if stress_drop is not a finite positive number, or if it is given together with
         corner frequencies or frequencies of the phases
+    ValueError :
+        if detection_phases is not valid or needs a phase that wave_mode does not compute
     RuntimeError :
         if strict_nan_check is True and NaN appears in the result
 
@@ -227,12 +235,13 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                         wave_mode=wave_mode,
                         station_coords=station_coords)
 
-    # Check the minimum number of stations required for detection
+    # Check the minimum number of stations and the phases required for detection
     if not return_stations:
         check_min_stations(min_stations_p=min_stations_p,
                            min_stations_s=min_stations_s,
                            n_stations=len(station_coords),
                            wave_mode=wave_mode)
+        detection_phases = normalize_detection_phases(detection_phases, wave_mode)
 
     # Precompute distances between all grid points and all stations
     # Shape: (n_grid_points, n_stations)
@@ -334,7 +343,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         Mw_min_grid = mag_detectable(Mw_min_stations=Mw_min_stations,
                                      min_stations_p=min_stations_p,
                                      min_stations_s=min_stations_s,
-                                     wave_mode=wave_mode)
+                                     wave_mode=wave_mode,
+                                     detection_phases=detection_phases)
         # Check for NaNs
         if strict_nan_check:
             if np.any(np.isnan(Mw_min_grid)):

@@ -9,7 +9,7 @@ sensitivity or visualizing the result, these examples give step-by-step guidance
 Designed to be both educational and practical, the chapter bridges the gap between the
 theory of the :ref:`methodology` chapter and real-world application.
 
-The examples cover eleven test cases in a homogeneous velocity model:
+The examples cover twelve test cases in a homogeneous velocity model:
 
 1. Simple station geometry with 3 surface stations in the form of a triangle, from :cite:t:`Hallo2012`
 2. Simple station geometry with 4 surface stations in the form of a triangle with 1 station in the center
@@ -22,6 +22,7 @@ The examples cover eleven test cases in a homogeneous velocity model:
 9. Geometry with a single station above a DAS cable in a deep vertical borehole and noise constant along the borehole
 10. Geometry with a single station above a DAS cable in a deep vertical borehole and noise decreasing with depth
 11. The 3 surface stations of test case 1 and the DAS cable of test case 3, with the corner frequency from the magnitude of the event (option ``stress_drop``)
+12. The DAS cable of test case 3, with the detection by the P or the S wave (option ``detection_phases``)
 
 .. only:: html
 

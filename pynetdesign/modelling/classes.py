@@ -1,6 +1,6 @@
 import numpy as np
 
-from pynetdesign.modelling.utils import check_stress_drop
+from pynetdesign.modelling.utils import check_stress_drop, normalize_detection_phases
 
 # Detection modes for the free surface correction
 VALID_FS_MODES = ('auto', 'on', 'off')
@@ -52,6 +52,12 @@ class DetectionParameters:
         magnitude of the event (Section :ref:`corner_frequency` of the methodology),
         and ``f_p_corner``, ``f_s_corner``, ``f_p`` and ``f_s`` must be ``None``.
         If ``None``, the corner frequencies are fixed.
+    detection_phases : :obj:`str`, optional
+        Phases that decide whether the event is detected, one of ``'P'``, ``'S'``,
+        ``'P and S'`` (also ``'PS'``) or ``'P or S'``, among the phases of the wave
+        mode of the run (Section :ref:`network_detectability` of the methodology).
+        If ``None``, the phases of the wave mode, so that ``wave_mode='PS'`` uses
+        ``'P and S'``.
 
     Notes
     -----
@@ -74,7 +80,8 @@ class DetectionParameters:
                  fs_level: float=None,
                  fs_deviation: float=None,
                  free_surface: bool=None,
-                 stress_drop: float=None):
+                 stress_drop: float=None,
+                 detection_phases: str=None):
 
         self.min_SNR_p = min_SNR_p
         self.min_SNR_s = min_SNR_s
@@ -89,6 +96,7 @@ class DetectionParameters:
         self.fs_deviation = fs_deviation
         self.free_surface = free_surface
         self.stress_drop = stress_drop
+        self.detection_phases = detection_phases
 
     def validate(self):
 
@@ -155,3 +163,8 @@ class DetectionParameters:
             self.fs_deviation = 1.0
         elif self.fs_deviation < 0:
             raise ValueError("Free surface level deviation must be non-negative")
+
+        # Phases that decide the detection; whether the wave mode computes them
+        # is checked in the run
+        if self.detection_phases is not None:
+            self.detection_phases = normalize_detection_phases(self.detection_phases)

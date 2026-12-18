@@ -267,12 +267,35 @@ receiver :math:`i`.
 An event is only useful if it is seen on several receivers. Sorting the per-receiver
 values at a grid point in ascending order, the network threshold for a phase is the
 :math:`N`-th smallest value, where :math:`N` is the minimum number of receivers required
-for detection. For joint P- and S-wave detection, the stricter of the two phase
-thresholds applies,
+for detection. A receiver that cannot record a phase, for example a DAS channel that the
+phase reaches with a polarization perpendicular to the fiber (Sections
+:ref:`das_directionality` and :ref:`das_strain_response`), has no threshold of that phase
+and does not count. If fewer than :math:`N` receivers can record a phase, the phase has
+no network threshold, and the event is not detected with it.
+
+The phases that decide the detection are set by the option ``detection_phases``. ``'P'``
+or ``'S'`` require the detection with this phase. ``'P and S'`` requires the detection
+with both phases, so the stricter of the two phase thresholds applies,
 
 .. math::
 
-    M_w^{\min} = \max\!\left(M_w^{\min,P},\; M_w^{\min,S}\right).
+    M_w^{\min} = \max\!\left(M_w^{\min,P},\; M_w^{\min,S}\right),
+
+and the event is not detected where one phase has no network threshold. ``'P or S'``
+requires the detection with at least one phase, as for a detection method that triggers
+on the P or the S arrival, so the smaller of the two thresholds applies,
+
+.. math::
+
+    M_w^{\min} = \min\!\left(M_w^{\min,P},\; M_w^{\min,S}\right),
+
+where a phase without a network threshold is left out. By default, the phases are those
+of the wave mode, so that ``wave_mode='PS'`` uses ``'P and S'``. A combined geometry, for
+example stations and a DAS cable, is one network, whose receivers are sorted together.
+:func:`~pynetdesign.modelling.utils.detection_thresholds` gives the network thresholds of
+all choices from one computation of the per-receiver thresholds. Example
+:ref:`sphx_glr_examples_12_1_ms_homo_test_12.py` shows which phase decides around a
+vertical DAS cable.
 
 For the composite ``S`` mode, the SV and SH branches are evaluated separately for each
 source-receiver pair and the more detectable branch, that is the smaller magnitude, is

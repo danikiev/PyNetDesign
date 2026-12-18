@@ -107,7 +107,8 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
                         strict_nan_check: bool = False):
     r"""
     Computes detectable magnitude sensitivity for input geometry, velocity and parameters.
-    It also deals with combined geometries.
+    It also deals with combined geometries, whose stations form one network. The phases
+    that decide the detection are those of ``params.detection_phases``.
 
     Parameters
     ----------
@@ -128,7 +129,15 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
     -------
     Mw_min_grid : :obj:`numpy.ndarray`
         Array of computed detectable minimum moment magnitudes on the grid
+
+    Raises
+    ------
+    ValueError :
+        if params.detection_phases is not valid or needs a phase that wave_mode does not compute
     """
+    # Check the phases that decide the detection before the computation
+    detection_phases = normalize_detection_phases(params.detection_phases, wave_mode)
+
     # Check if it is a combined geometry or not
     if is_combined_geometry(geometry_df):
         geometry_names = geometry_df.get_names()
@@ -158,7 +167,8 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
     Mw_min_grid = mag_detectable(Mw_min_stations=Mw_min_stations,
                                  min_stations_p=params.min_stations_p,
                                  min_stations_s=params.min_stations_s,
-                                 wave_mode=wave_mode)
+                                 wave_mode=wave_mode,
+                                 detection_phases=detection_phases)
 
     # Check for NaNs
     if strict_nan_check:
