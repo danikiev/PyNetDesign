@@ -1,6 +1,6 @@
 import numpy as np
 
-from pynetdesign.modelling.utils import check_stress_drop, normalize_detection_phases
+from pynetdesign.modelling.utils import check_stress_drop, normalize_detection_phases, normalize_gd_mode
 
 # Detection modes for the free surface correction
 VALID_FS_MODES = ('auto', 'on', 'off')
@@ -18,8 +18,12 @@ class DetectionParameters:
         Minimum signal-to-noise ratio required to detect an S wave on one receiver.
     min_stations_p : :obj:`int`
         Minimum number of receivers on which the event must be detected with P waves.
+        A geometry with its own number
+        (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) uses it instead,
+        except in a combined geometry with ``gd_mode='single'``.
     min_stations_s : :obj:`int`
-        Minimum number of receivers on which the event must be detected with S waves.
+        Minimum number of receivers on which the event must be detected with S waves,
+        see ``min_stations_p``.
     f_p : :obj:`float`, optional
         Representative frequency of the P wave (Hz).
         If ``None``, the peak frequency is computed from the model.
@@ -58,6 +62,15 @@ class DetectionParameters:
         mode of the run (Section :ref:`network_detectability` of the methodology).
         If ``None``, the phases of the wave mode, so that ``wave_mode='PS'`` uses
         ``'P and S'``.
+    gd_mode : :obj:`str`, optional, default: ``'single'``
+        Geometry detection mode of a combined geometry, one of ``'single'``, ``'any'``
+        or ``'all'`` (Section :ref:`network_detectability` of the methodology). With
+        ``'single'``, the receivers of all geometries form one network. With ``'any'``,
+        at least one geometry must detect the event, and with ``'all'``, every geometry,
+        each with its own numbers of receivers
+        (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) or else with
+        ``min_stations_p`` and ``min_stations_s``. Without a combined geometry, the three
+        modes give the same result.
 
     Notes
     -----
@@ -81,7 +94,8 @@ class DetectionParameters:
                  fs_deviation: float=None,
                  free_surface: bool=None,
                  stress_drop: float=None,
-                 detection_phases: str=None):
+                 detection_phases: str=None,
+                 gd_mode: str='single'):
 
         self.min_SNR_p = min_SNR_p
         self.min_SNR_s = min_SNR_s
@@ -97,6 +111,7 @@ class DetectionParameters:
         self.free_surface = free_surface
         self.stress_drop = stress_drop
         self.detection_phases = detection_phases
+        self.gd_mode = gd_mode
 
     def validate(self):
 
@@ -168,3 +183,6 @@ class DetectionParameters:
         # is checked in the run
         if self.detection_phases is not None:
             self.detection_phases = normalize_detection_phases(self.detection_phases)
+
+        # Geometries of a combined geometry that must detect the event
+        self.gd_mode = normalize_gd_mode(self.gd_mode)

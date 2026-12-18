@@ -142,8 +142,101 @@ def is_combined_geometry(df: pd.DataFrame) -> bool:
     # Check for the is_combined method
     if hasattr(df, 'is_combined') and callable(df.is_combined) and df.is_combined():
         return True
-    
+
     return False
+
+def get_station_indices_from_combined_geometry(combined_geometry_df: pd.DataFrame,
+                                               geometry_name: str) -> np.ndarray:
+    r"""
+    Return the positions of the receivers of one geometry in a combined geometry.
+
+    Parameters
+    ----------
+    combined_geometry_df : :obj:`pandas.DataFrame`
+        Combined geometry DataFrame created by :func:`combine_geometry`.
+    geometry_name : :obj:`str`
+        Name of the geometry in the combined geometry.
+
+    Returns
+    -------
+    indices : :obj:`numpy.ndarray`
+        Positions (0, 1, ...) of the rows of the geometry in ``combined_geometry_df``,
+        which are also the positions of its receivers in the magnitudes of the individual
+        receivers that :func:`~pynetdesign.modelling.core.get_mag_sensitivity` computes
+        for the combined geometry.
+
+    Raises
+    ------
+    ValueError
+        If ``combined_geometry_df`` is not a combined geometry, or if it has no geometry
+        named ``geometry_name``.
+    """
+    if not is_combined_geometry(combined_geometry_df):
+        raise ValueError("The geometry DataFrame is not a combined geometry.")
+    mask = combined_geometry_df.index.get_level_values('source') == geometry_name
+    if not mask.any():
+        raise ValueError(f"No geometry named '{geometry_name}' exists in the combined geometry.")
+    return np.flatnonzero(mask)
+
+def set_parameters_geometry(geometry_df: pd.DataFrame,
+                            min_stations_p: int = None,
+                            min_stations_s: int = None) -> pd.DataFrame:
+    r"""
+    Set the own numbers of receivers of a geometry on which an event must be detected.
+
+    The numbers go into the attributes ``min_stations_p`` and ``min_stations_s`` of the
+    geometry, which :func:`combine_geometry` keeps. A geometry used alone detects an event
+    with its own numbers instead of those of
+    :class:`~pynetdesign.modelling.classes.DetectionParameters`, and so does each geometry
+    of a combined geometry with the geometry detection mode ``'any'`` or ``'all'``. With
+    ``'single'``, the receivers of all geometries form one network with the numbers of
+    :class:`~pynetdesign.modelling.classes.DetectionParameters`. See Section
+    :ref:`network_detectability` of the methodology.
+
+    Parameters
+    ----------
+    geometry_df : :obj:`pandas.DataFrame`
+        Geometry DataFrame, not combined. Its attributes change in place.
+    min_stations_p : :obj:`int`, optional, default: None
+        Number of receivers of the geometry on which an event must be detected with P
+        waves, from 1 to the number of receivers of the geometry. If ``None``, the
+        number does not change.
+    min_stations_s : :obj:`int`, optional, default: None
+        Number of receivers of the geometry on which an event must be detected with S
+        waves, see ``min_stations_p``.
+
+    Returns
+    -------
+    geometry_df : :obj:`pandas.DataFrame`
+        The same geometry DataFrame.
+
+    Raises
+    ------
+    ValueError
+        If ``geometry_df`` is a combined geometry, or if a number is not an integer from 1
+        to the number of receivers of the geometry.
+
+    Examples
+    --------
+    >>> stations_df = set_parameters_geometry(stations_df, min_stations_p=3, min_stations_s=3)
+    >>> das_df = set_parameters_geometry(das_df, min_stations_p=10, min_stations_s=10)
+    >>> combined_df = combine_geometry(stations_df, das_df, names=['Stations', 'DAS'])
+    """
+    if is_combined_geometry(geometry_df):
+        raise ValueError("set_parameters_geometry takes a single geometry. Set the numbers of each "
+                         "geometry before combine_geometry.")
+    for value, wave in ((min_stations_p, 'P'), (min_stations_s, 'S')):
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or not 1 <= value <= len(geometry_df):
+            raise ValueError(f"The number of receivers on which an event must be detected with {wave} waves must "
+                             f"be an integer from 1 to the number of receivers of the geometry "
+                             f"({len(geometry_df)}), not {value!r}.")
+    if min_stations_p is not None:
+        geometry_df.attrs['min_stations_p'] = int(min_stations_p)
+    if min_stations_s is not None:
+        geometry_df.attrs['min_stations_s'] = int(min_stations_s)
+    return geometry_df
 
 def global2local(latY: np.ndarray,
                  lonX: np.ndarray, 

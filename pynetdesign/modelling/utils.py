@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Callable, Union, Optional
 import warnings
 
-from pynetdesign.modelling.io import is_combined_geometry
+from pynetdesign.modelling.io import is_combined_geometry, get_station_indices_from_combined_geometry
 
 VALID_WAVE_MODES = ("P", "SV", "SH", "S", "PS")
 S_WAVE_PHASES = ("SV", "SH")
 VALID_DETECTION_PHASES = ("P", "S", "P and S", "P or S")
+VALID_GD_MODES = ("single", "any", "all")
 
 # Root-mean-square radiation-pattern magnitudes over the focal sphere of a
 # double-couple source, after Boore and Boatwright (1984) and Hallo and Eisner
@@ -147,6 +148,40 @@ def normalize_detection_phases(detection_phases: str = None, wave_mode: str = "P
         raise ValueError(
             f"detection_phases '{mode}' needs a phase that wave_mode '{wave_mode}' does not compute."
         )
+    return mode
+
+
+def normalize_gd_mode(gd_mode: str = None) -> str:
+    r"""
+    Return the canonical form of a geometry detection mode.
+
+    The geometry detection mode sets which geometries of a combined geometry must detect
+    an event. With ``'single'``, the receivers of all geometries form one network. With
+    ``'any'``, at least one geometry must detect the event, and with ``'all'``, every
+    geometry, each with its own numbers of receivers; see Section
+    :ref:`network_detectability` of the methodology.
+
+    Parameters
+    ----------
+    gd_mode : :obj:`str`, optional, default: None
+        Geometry detection mode, one of ``'single'``, ``'any'`` or ``'all'``, in any
+        letter case and with surrounding whitespace ignored. If ``None``, ``'single'``.
+
+    Returns
+    -------
+    gd_mode : :obj:`str`
+        Canonical geometry detection mode, one of ``'single'``, ``'any'`` or ``'all'``.
+
+    Raises
+    ------
+    ValueError
+        If ``gd_mode`` is not one of the supported modes.
+    """
+    if gd_mode is None:
+        return "single"
+    mode = str(gd_mode).strip().lower()
+    if mode not in VALID_GD_MODES:
+        raise ValueError(f"Invalid gd_mode '{gd_mode}'. Must be one of {VALID_GD_MODES}.")
     return mode
 
 
@@ -1000,10 +1035,74 @@ def retrieve_min_amps(geometry_df: pd.DataFrame,
 
     return min_amps_p, min_amps_s
 
+def _detection_groups(n_stations: int,
+                      min_stations_p: int = None,
+                      min_stations_s: int = None,
+                      wave_mode: str = 'PS',
+                      geometry_df: pd.DataFrame = None,
+                      gd_mode: str = 'single') -> list:
+    r"""
+    Stations and numbers of stations of each geometry that must detect an event, checked.
+
+    With ``gd_mode`` ``'any'`` or ``'all'``, each geometry of a combined geometry is one
+    group, with its own numbers of stations (attributes ``min_stations_p`` and
+    ``min_stations_s``, see :func:`~pynetdesign.modelling.io.set_parameters_geometry`) or
+    else with ``min_stations_p`` and ``min_stations_s``. Otherwise all stations form one
+    group, with the own numbers of a geometry that is not combined.
+
+    Returns
+    -------
+    groups : :obj:`list` of :obj:`tuple`
+        ``(indices, min_stations_p, min_stations_s)`` of each group, where ``indices``
+        gives the positions of its stations, ``None`` for all stations.
+
+    Raises
+    ------
+    ValueError :
+        if ``geometry_df`` has not ``n_stations`` stations, or if a number of stations is
+        less than 1 or exceeds the number of stations of its group
+    """
+    gd_mode = normalize_gd_mode(gd_mode)
+    if min_stations_p is None:
+        min_stations_p = 3
+    if min_stations_s is None:
+        min_stations_s = 3
+
+    if geometry_df is not None:
+        if len(geometry_df) != n_stations:
+            raise ValueError(f"The geometry has {len(geometry_df)} stations, but the magnitudes are given "
+                             f"for {n_stations} stations.")
+        if is_combined_geometry(geometry_df):
+            if gd_mode != 'single':
+                groups = []
+                for name in pd.unique(geometry_df.index.get_level_values('source')):
+                    indices = get_station_indices_from_combined_geometry(geometry_df, name)
+                    attrs = geometry_df.attrs.get('original_attributes', {}).get(name, {})
+                    own_p = attrs.get('min_stations_p', min_stations_p)
+                    own_s = attrs.get('min_stations_s', min_stations_s)
+                    try:
+                        check_min_stations(min_stations_p=own_p, min_stations_s=own_s,
+                                           n_stations=len(indices), wave_mode=wave_mode)
+                    except ValueError as error:
+                        raise ValueError(f"Geometry '{name}': {error}") from None
+                    groups.append((indices, own_p, own_s))
+                return groups
+        else:
+            min_stations_p = geometry_df.attrs.get('min_stations_p', min_stations_p)
+            min_stations_s = geometry_df.attrs.get('min_stations_s', min_stations_s)
+
+    check_min_stations(min_stations_p=min_stations_p,
+                       min_stations_s=min_stations_s,
+                       n_stations=n_stations,
+                       wave_mode=wave_mode)
+    return [(None, min_stations_p, min_stations_s)]
+
 def detection_thresholds(Mw_min_stations: np.ndarray,
                          min_stations_p: int = None,
                          min_stations_s: int = None,
-                         wave_mode: str = 'PS') -> dict:
+                         wave_mode: str = 'PS',
+                         geometry_df: pd.DataFrame = None,
+                         gd_mode: str = 'single') -> dict:
     r"""
     Computes detectable minimum magnitudes from magnitude sensitivities for individual stations
     for every choice of the phases that decide the detection that ``wave_mode`` allows.
@@ -1018,6 +1117,17 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
     phase and ``'P and S'`` gives no magnitude. See Section :ref:`network_detectability` of
     the methodology.
 
+    With a combined geometry and ``gd_mode`` ``'any'`` or ``'all'``, each geometry :math:`g`
+    has its own detectable magnitudes :math:`P_g` and :math:`S_g`, with its own numbers of
+    stations. With ``'any'``, at least one geometry must detect the event: a phase takes
+    :math:`\min_g P_g` (:math:`\min_g S_g`), ``'P and S'`` takes
+    :math:`\max(\min_g P_g, \min_g S_g)` and ``'P or S'`` takes :math:`\min_g \min(P_g, S_g)`.
+    With ``'all'``, every geometry must detect it: a phase takes :math:`\max_g P_g`,
+    ``'P and S'`` takes :math:`\max_g \max(P_g, S_g)` and ``'P or S'`` takes
+    :math:`\max_g \min(P_g, S_g)`. A geometry without a detectable magnitude does not detect
+    the event: a minimum over the geometries leaves it out, and a maximum over them gives no
+    magnitude.
+
     Parameters
     ----------
     Mw_min_stations : :obj:`numpy.ndarray`
@@ -1026,11 +1136,22 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
         S waves, as given by :func:`~pynetdesign.modelling.homo.mag_sensitivity_grid` with
         ``return_stations=True`` or by :func:`~pynetdesign.modelling.core.get_mag_sensitivity_local`
     min_stations_p : :obj:`int`, optional, default: 3
-        Minimum number of stations on which event must be detected with P waves
+        Minimum number of stations on which event must be detected with P waves. A geometry
+        with its own number (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) uses
+        it instead, except in a combined geometry with ``gd_mode = 'single'``
     min_stations_s : :obj:`int`, optional, default: 3
-        Minimum number of stations on which event must be detected with S waves
+        Minimum number of stations on which event must be detected with S waves, see
+        ``min_stations_p``
     wave_mode: :obj:`str`, optional, default: 'PS'
         Wave mode of ``Mw_min_stations``, can be 'P', 'SV', 'SH', 'S' or 'PS'
+    geometry_df : :obj:`pandas.DataFrame`, optional, default: None
+        Geometry of the stations of ``Mw_min_stations``, in the same order, as for
+        :func:`~pynetdesign.modelling.core.get_mag_sensitivity`. If ``None``, all stations form
+        one geometry
+    gd_mode : :obj:`str`, optional, default: 'single'
+        Geometry detection mode, can be 'single', 'any' or 'all', see
+        :func:`normalize_gd_mode`. Without a combined geometry, the three modes give the
+        same result
 
     Returns
     -------
@@ -1042,35 +1163,57 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
     Raises
     ------
     ValueError :
-        if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations
+        if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations (of a geometry)
+    ValueError :
+        if gd_mode is not valid, or if geometry_df has not as many stations as Mw_min_stations
     """
     wave_mode = normalize_wave_mode(wave_mode)
+    gd_mode = normalize_gd_mode(gd_mode)
     has_p, has_s = wave_mode_has_p(wave_mode), wave_mode_has_s(wave_mode)
 
-    if min_stations_p is None:
-        min_stations_p = 3
-    if min_stations_s is None:
-        min_stations_s = 3
-
-    # Number of stations is the last axis of the (2, n_grid_points, n_stations) array
-    check_min_stations(min_stations_p=min_stations_p,
-                       min_stations_s=min_stations_s,
-                       n_stations=Mw_min_stations.shape[2],
-                       wave_mode=wave_mode)
+    # Stations and numbers of stations of each geometry that must detect the event. The
+    # number of stations is the last axis of the (2, n_grid_points, n_stations) array
+    groups = _detection_groups(n_stations=Mw_min_stations.shape[2],
+                               min_stations_p=min_stations_p,
+                               min_stations_s=min_stations_s,
+                               wave_mode=wave_mode,
+                               geometry_df=geometry_df,
+                               gd_mode=gd_mode)
 
     # The detectable magnitude of a phase is the nth smallest value (n = min_stations_p or
     # min_stations_s). NaN sorts last, so a phase that fewer than n stations can record
     # has no detectable magnitude (NaN)
+    def nth_smallest(values, indices, n):
+        if indices is not None:
+            values = values[:, indices]
+        return np.partition(values, n - 1, axis=1)[:, n - 1]
+
+    p_g = [nth_smallest(Mw_min_stations[0], indices, n_p) for indices, n_p, _ in groups] if has_p else []
+    s_g = [nth_smallest(Mw_min_stations[1], indices, n_s) for indices, _, n_s in groups] if has_s else []
+
+    # Several geometries: the minimum with 'any', which leaves out a geometry without a
+    # detectable magnitude, and the maximum with 'all', which then gives none
+    def across(values):
+        if len(values) == 1:
+            return values[0]
+        if gd_mode == 'any':
+            return np.fmin.reduce(np.stack(values), axis=0)
+        return np.maximum.reduce(np.stack(values), axis=0)
+
     thresholds = {}
     if has_p:
-        thresholds['P'] = np.partition(Mw_min_stations[0], min_stations_p - 1, axis=1)[:, min_stations_p - 1]
+        thresholds['P'] = across(p_g)
     if has_s:
-        thresholds['S'] = np.partition(Mw_min_stations[1], min_stations_s - 1, axis=1)[:, min_stations_s - 1]
+        thresholds['S'] = across(s_g)
     if has_p and has_s:
         # Both phases: the larger magnitude, undefined if a phase has none. At least
-        # one phase: the smaller magnitude, which leaves out a phase that has none
+        # one phase: the smaller magnitude, which leaves out a phase that has none.
+        # With 'all', every geometry must detect the event with at least one phase
         thresholds['P and S'] = np.maximum(thresholds['P'], thresholds['S'])
-        thresholds['P or S'] = np.fmin(thresholds['P'], thresholds['S'])
+        if gd_mode == 'all':
+            thresholds['P or S'] = across([np.fmin(p, s) for p, s in zip(p_g, s_g)])
+        else:
+            thresholds['P or S'] = np.fmin(thresholds['P'], thresholds['S'])
 
     return thresholds
 
@@ -1078,7 +1221,9 @@ def mag_detectable(Mw_min_stations: np.ndarray,
                    min_stations_p: int = None,
                    min_stations_s: int = None,
                    wave_mode: str = 'PS',
-                   detection_phases: str = None):
+                   detection_phases: str = None,
+                   geometry_df: pd.DataFrame = None,
+                   gd_mode: str = 'single'):
     r"""
     Computes detectable minimum magnitudes from magnitude sensitivities for individual stations
     with respect to number of stations necessary for event detection using P and/or S waves,
@@ -1089,14 +1234,22 @@ def mag_detectable(Mw_min_stations: np.ndarray,
     Mw_min_stations : :obj:`numpy.ndarray`
         Array of computed minimum magnitudes for individual stations
     min_stations_p : :obj:`int`, optional, default: 3
-        Minimum number of stations on which event must be detected with P waves
+        Minimum number of stations on which event must be detected with P waves, see
+        :func:`detection_thresholds`
     min_stations_s : :obj:`int`, optional, default: 3
-        Minimum number of stations on which event must be detected with S waves
+        Minimum number of stations on which event must be detected with S waves, see
+        :func:`detection_thresholds`
     wave_mode: :obj:`str`, optional, default: 'PS'
         Wave mode to use, can be 'P', 'SV', 'SH', 'S' or 'PS'
     detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
         Phases that decide the detection, can be 'P', 'S', 'P and S' or 'P or S',
         see :func:`normalize_detection_phases`
+    geometry_df : :obj:`pandas.DataFrame`, optional, default: None
+        Geometry of the stations of ``Mw_min_stations``, in the same order, see
+        :func:`detection_thresholds`
+    gd_mode : :obj:`str`, optional, default: 'single'
+        Geometry detection mode, can be 'single', 'any' or 'all', see
+        :func:`normalize_gd_mode`
 
     Returns
     -------
@@ -1106,15 +1259,19 @@ def mag_detectable(Mw_min_stations: np.ndarray,
     Raises
     ------
     ValueError :
-        if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations
+        if minimum number of stations on which event must be detected with P or S waves is less than 1 or exceeds number of stations (of a geometry)
     ValueError :
         if detection_phases is not valid or needs a phase that wave_mode does not compute
+    ValueError :
+        if gd_mode is not valid, or if geometry_df has not as many stations as Mw_min_stations
     """
     detection_phases = normalize_detection_phases(detection_phases, wave_mode)
     thresholds = detection_thresholds(Mw_min_stations=Mw_min_stations,
                                       min_stations_p=min_stations_p,
                                       min_stations_s=min_stations_s,
-                                      wave_mode=wave_mode)
+                                      wave_mode=wave_mode,
+                                      geometry_df=geometry_df,
+                                      gd_mode=gd_mode)
 
     return thresholds[detection_phases]
 

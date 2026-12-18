@@ -61,9 +61,12 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     min_amps_s : :obj:`numpy.ndarray`, optional
         Minimal measurable displacement amplitudes on stations [a1, a2, ...] for S waves
     min_stations_p : :obj:`int`, optional, default: None (3)
-        Minimum number of stations on which event must be detected with P waves
+        Minimum number of stations on which event must be detected with P waves.
+        The own number of ``geometry_df``, if it has one
+        (:func:`~pynetdesign.modelling.io.set_parameters_geometry`), replaces it
     min_stations_s : :obj:`int`, optional, default: None (3)
-        Minimum number of stations on which event must be detected with S waves
+        Minimum number of stations on which event must be detected with S waves.
+        The own number of ``geometry_df``, if it has one, replaces it
     rad_pattern_p : :obj:`float`, optional
         Override of the radiation pattern factor for P waves.
         If ``None``, the root-mean-square value :math:`\sqrt{4/15} \approx 0.52` is used.
@@ -235,8 +238,12 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                         wave_mode=wave_mode,
                         station_coords=station_coords)
 
-    # Check the minimum number of stations and the phases required for detection
+    # Check the minimum number of stations and the phases required for detection. A
+    # geometry with its own numbers of stations uses them
     if not return_stations:
+        if geometry_df is not None:
+            min_stations_p = geometry_df.attrs.get('min_stations_p', min_stations_p)
+            min_stations_s = geometry_df.attrs.get('min_stations_s', min_stations_s)
         check_min_stations(min_stations_p=min_stations_p,
                            min_stations_s=min_stations_s,
                            n_stations=len(station_coords),

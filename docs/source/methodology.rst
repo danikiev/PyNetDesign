@@ -290,8 +290,9 @@ on the P or the S arrival, so the smaller of the two thresholds applies,
     M_w^{\min} = \min\!\left(M_w^{\min,P},\; M_w^{\min,S}\right),
 
 where a phase without a network threshold is left out. By default, the phases are those
-of the wave mode, so that ``wave_mode='PS'`` uses ``'P and S'``. A combined geometry, for
-example stations and a DAS cable, is one network, whose receivers are sorted together.
+of the wave mode, so that ``wave_mode='PS'`` uses ``'P and S'``. By default, a combined
+geometry, for example stations and a DAS cable, is one network, whose receivers are sorted
+together (Section :ref:`combined_geometries`).
 :func:`~pynetdesign.modelling.utils.detection_thresholds` gives the network thresholds of
 all choices from one computation of the per-receiver thresholds. Example
 :ref:`sphx_glr_examples_12_1_ms_homo_test_12.py` shows which phase decides around a
@@ -301,6 +302,59 @@ For the composite ``S`` mode, the SV and SH branches are evaluated separately fo
 source-receiver pair and the more detectable branch, that is the smaller magnitude, is
 retained. A phase whose projection vanishes is excluded rather than treated as
 infinitely detectable.
+
+.. _combined_geometries:
+
+Combined geometries
+-------------------
+
+The option ``gd_mode`` (geometry detection mode) sets how a combined geometry
+(:func:`~pynetdesign.modelling.io.combine_geometry`) detects an event:
+
+* ``'single'``, the default: the receivers of all geometries form one network, with the
+  numbers :math:`N` of :class:`~pynetdesign.modelling.classes.DetectionParameters`;
+* ``'any'``: at least one geometry must detect the event;
+* ``'all'``: every geometry must detect the event.
+
+With ``'any'`` and ``'all'``, each geometry :math:`g` has its own network thresholds
+:math:`P_g` and :math:`S_g` of the P and S waves. They come from its own numbers of
+receivers (:func:`~pynetdesign.modelling.io.set_parameters_geometry`), or else from those
+of :class:`~pynetdesign.modelling.classes.DetectionParameters`, so that a cable with
+hundreds of channels and a network of three stations can require different numbers. A
+geometry used alone also uses its own numbers. With :math:`P` and :math:`S`, the network
+thresholds of all receivers together, the choices of ``detection_phases`` give
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``gd_mode``
+     - ``'P'``
+     - ``'S'``
+     - ``'P and S'``
+     - ``'P or S'``
+   * - ``'single'``
+     - :math:`P`
+     - :math:`S`
+     - :math:`\max(P, S)`
+     - :math:`\min(P, S)`
+   * - ``'any'``
+     - :math:`\min_g P_g`
+     - :math:`\min_g S_g`
+     - :math:`\max(\min_g P_g, \min_g S_g)`
+     - :math:`\min_g \min(P_g, S_g)`
+   * - ``'all'``
+     - :math:`\max_g P_g`
+     - :math:`\max_g S_g`
+     - :math:`\max_g \max(P_g, S_g)`
+     - :math:`\max_g \min(P_g, S_g)`
+
+With ``'any'`` and ``'P and S'``, different geometries can detect the P and the S wave,
+for example the stations the P wave and a cable the S wave, because both picks enter a
+location. A geometry without a network threshold of a phase does not detect the event
+with that phase: a minimum over the geometries leaves it out, and a maximum over them
+gives no threshold. Without a combined geometry, the three modes give the same result.
+Example :ref:`sphx_glr_examples_13_1_ms_homo_test_13.py` compares the three modes for
+surface stations and two vertical DAS cables.
 
 ----
 

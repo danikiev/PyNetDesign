@@ -87,6 +87,8 @@ Input / output
    read_velocity
    combine_geometry
    is_combined_geometry
+   get_station_indices_from_combined_geometry
+   set_parameters_geometry
    decimate_geometry
    global2local
 
@@ -146,6 +148,7 @@ Detectability and receiver response
    mag_detectable
    detection_thresholds
    normalize_detection_phases
+   normalize_gd_mode
    check_min_stations
    compute_free_surface_coefficients
    get_phase_station_directionality

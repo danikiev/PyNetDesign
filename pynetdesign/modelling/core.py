@@ -1,5 +1,6 @@
 from pynetdesign.modelling.classes import *
 from pynetdesign.modelling.utils import *
+from pynetdesign.modelling.utils import _detection_groups
 from pynetdesign.modelling.io import *
 
 import pynetdesign.modelling.homo as homo
@@ -107,8 +108,12 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
                         strict_nan_check: bool = False):
     r"""
     Computes detectable magnitude sensitivity for input geometry, velocity and parameters.
-    It also deals with combined geometries, whose stations form one network. The phases
-    that decide the detection are those of ``params.detection_phases``.
+    It also deals with combined geometries. With ``params.gd_mode = 'single'``, their
+    stations form one network. With ``'any'`` or ``'all'``, at least one geometry or every
+    geometry must detect the event, each with its own numbers of stations
+    (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) or else with those of
+    ``params``. A geometry that is not combined uses its own numbers of stations, if it
+    has them. The phases that decide the detection are those of ``params.detection_phases``.
 
     Parameters
     ----------
@@ -134,9 +139,20 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
     ------
     ValueError :
         if params.detection_phases is not valid or needs a phase that wave_mode does not compute
+    ValueError :
+        if params.gd_mode is not valid, or if a number of stations is less than 1 or exceeds
+        the number of stations of the network or of a geometry that must detect the event
     """
-    # Check the phases that decide the detection before the computation
+    # Check the phases that decide the detection, the geometry detection mode and the
+    # numbers of stations of each geometry before the computation
     detection_phases = normalize_detection_phases(params.detection_phases, wave_mode)
+    gd_mode = normalize_gd_mode(params.gd_mode)
+    _detection_groups(n_stations=len(geometry_df),
+                      min_stations_p=params.min_stations_p,
+                      min_stations_s=params.min_stations_s,
+                      wave_mode=wave_mode,
+                      geometry_df=geometry_df,
+                      gd_mode=gd_mode)
 
     # Check if it is a combined geometry or not
     if is_combined_geometry(geometry_df):
@@ -168,7 +184,9 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
                                  min_stations_p=params.min_stations_p,
                                  min_stations_s=params.min_stations_s,
                                  wave_mode=wave_mode,
-                                 detection_phases=detection_phases)
+                                 detection_phases=detection_phases,
+                                 geometry_df=geometry_df,
+                                 gd_mode=gd_mode)
 
     # Check for NaNs
     if strict_nan_check:
