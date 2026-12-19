@@ -1973,14 +1973,15 @@ def das_record_response(corner_frequency, t_star, gauge_length, apparent_slownes
     of the geophone (:func:`das_record_table`). The function interpolates the table
     of the package linearly in :math:`\log x`, :math:`\log y` and :math:`\log G`.
     Outside the table, :math:`x` and :math:`y` take the values at its edge, with
-    two exceptions. Below its smallest :math:`y`, the record of the channel is the
+    three exceptions. Below its smallest :math:`y`, the record of the channel is the
     derivative of the pulse, and :math:`G` is proportional to :math:`y`. Below its
     smallest :math:`x`, the displacement pulse is long, and :math:`G` of
     displacement records is proportional to :math:`x`. Beyond its largest
     :math:`y`, 30, which a channel reaches within :math:`Q L_g / 30` of the event
-    in a homogeneous medium, :math:`G` of velocity records stays within 20 % of
-    its value at the edge, while :math:`G` of displacement records is too small
-    where :math:`x` is below 0.01.
+    in a homogeneous medium, the attenuation hardly changes :math:`G`, which then
+    depends only on :math:`x\,y = f_c L_g\,s`. The function takes :math:`G` at
+    :math:`x\,y / 30` and :math:`y = 30`, which is within 6 % of the value from the
+    records.
 
     Parameters
     ----------
@@ -2016,9 +2017,12 @@ def das_record_response(corner_frequency, t_star, gauge_length, apparent_slownes
         raise ValueError("Record must be 'velocity' or 'displacement'.")
     gauge_length = np.asarray(gauge_length, dtype=float)
     with np.errstate(divide='ignore', invalid='ignore'):
-        t_star = np.asarray(t_star, dtype=float)
+        delay = gauge_length * np.asarray(apparent_slowness, dtype=float)
+        # Beyond the largest y, G depends only on x y = f_c L_g s, which does not
+        # contain t*: take it at the t* that gives the largest y
+        t_star = np.maximum(np.asarray(t_star, dtype=float), delay / DAS_RECORD_Y[-1])
         log_x = np.log10(np.asarray(corner_frequency, dtype=float) * t_star)
-        log_y = np.log10(gauge_length * np.asarray(apparent_slowness, dtype=float) / t_star)
+        log_y = np.log10(delay / t_star)
     log_x, log_y = np.broadcast_arrays(log_x, log_y)
     station = np.broadcast_to(np.isnan(gauge_length), log_y.shape)
     gauge_response = np.where(station, 1.0, np.nan)

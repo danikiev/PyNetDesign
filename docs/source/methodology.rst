@@ -554,6 +554,7 @@ In units of :math:`t^*`, the two records depend only on
 the corner frequency in units of :math:`1/t^*` and the delay between the two ends of the gauge in units of :math:`t^*`.
 One table of :math:`G` thus serves every medium, event, distance, phase and gauge length.
 PyNetDesign computes the table once for both records (:func:`~pynetdesign.modelling.utils.das_record_table`), keeps it in the package and interpolates it (:func:`~pynetdesign.modelling.utils.das_record_response`).
+Where the delay is much longer than :math:`t^*`, for example close to the event, the attenuation hardly changes :math:`G`, which then depends only on :math:`x\,y = f_c L_g s`, the delay in units of :math:`1/f_c`.
 
 **Use in the detection threshold.**
 The minimum amplitude of a DAS channel (Section :ref:`detection_threshold`) is divided by :math:`G\,|\boldsymbol\tau\cdot\mathbf e_\phi|`, that is, multiplied by :math:`C_\phi/G`.

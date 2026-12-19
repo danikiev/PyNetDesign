@@ -15,6 +15,7 @@ from pynetdesign.modelling import homo
 from pynetdesign.modelling.homo import calculate_M0, mag_sensitivity_grid
 from pynetdesign.modelling.io import combine_geometry
 from pynetdesign.modelling.utils import (
+    DAS_RECORD_TABLE_FILE,
     DAS_RECORD_X,
     DAS_RECORD_Y,
     das_gauge_lengths,
@@ -113,6 +114,34 @@ class TestTable:
         assert response(0.2326, 1.0, 'displacement') == pytest.approx(0.79, abs=0.01)
 
 
+class TestCloseToTheEvent:
+    """Beyond the largest y of the table, G depends only on x y = f_c L s."""
+
+    @pytest.mark.parametrize("record", RECORDS)
+    def test_table_is_unchanged_up_to_its_largest_y(self, record):
+        with np.load(DAS_RECORD_TABLE_FILE) as table:
+            np.testing.assert_allclose(response(DAS_RECORD_X[:, None], DAS_RECORD_Y[None, :], record),
+                                       table[record], rtol=1e-12)
+
+    def test_long_delay_matches_records_computed_again(self):
+        x = np.geomspace(1e-4, 30.0, 12)
+        y = np.array([31.0, 60.0, 120.0])
+        exact = das_record_table(x=x, y=y)
+        for record in RECORDS:
+            np.testing.assert_allclose(response(x[:, None], y[None, :], record), exact[record], rtol=0.06)
+
+    @pytest.mark.parametrize("t_star", [0.0, 1e-6])
+    def test_pulse_without_attenuation(self, t_star):
+        """For t* close to zero, G is that of the source pulse, here with L s = 1 s."""
+        w = np.geomspace(1e-3, 100.0, 201)[:, None]  # 2 pi f_c L s
+        exact = {'displacement': np.where(w < 1.0, w * np.exp(1.0 - w), 1.0),
+                 'velocity': np.where(w < 1.0, 1.0, 1.0 + (w - 1.0) * np.exp(-w))}
+        for record in RECORDS:
+            g = das_record_response(w / (2 * np.pi), np.full_like(w, t_star), np.array([1.0]),
+                                    np.ones_like(w), record=record)
+            np.testing.assert_allclose(g, exact[record], rtol=0.06)
+
+
 class TestResponse:
     def test_stations_have_unit_response(self):
         g = das_record_response(100.0, np.full((2, 3), 0.002), np.array([np.nan, 10.0, np.nan]),
@@ -200,6 +229,17 @@ class TestSensitivityGrid:
         g = das_record_response(60.0, r / (V_P * Q_P), np.full(len(das), 10.0), np.abs(rays[..., 2]) / r / V_P,
                                 record=record)
         np.testing.assert_allclose(with_g - without_g, 2 / 3 * np.log10(1 / g), rtol=1e-9, atol=1e-12)
+
+    @pytest.mark.parametrize("stress_drop", [None, 1e6])
+    def test_less_attenuation_does_not_raise_the_magnitude(self, stress_drop):
+        """P of events up to 30 m from the cable of example 3, with three channels."""
+        das = vertical_cable('strain', n=101, spacing=10.0, top=0.0)
+        grid = np.array([[d, 0.0, 502.5] for d in (0.0, 5.0, 10.0, 20.0, 30.0)])
+        strong, weak = (mag_sensitivity_grid(grid_coords=grid, velocity_df=VELOCITY.assign(Qp=q), geometry_df=das,
+                                             min_amps_p=np.full(len(das), 1e-7), min_stations_p=3, wave_mode='P',
+                                             fs_mode='off', stress_drop=stress_drop)
+                        for q in (100.0, 300.0))
+        assert np.all(weak <= strong)
 
     def test_sv_perpendicular_to_a_vertical_cable_is_undetectable(self):
         """A horizontal ray moves the whole gauge of a vertical cable together."""
