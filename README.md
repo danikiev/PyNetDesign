@@ -2,7 +2,7 @@
   <img src="docs/source/_static/pynetdesign-logo.svg" alt="PyNetDesign logo" width="520">
 </h1><br>
 
-[![DOI](https://zenodo.org/badge/958300487.svg)](https://zenodo.org/badge/latestdoi/958300487)
+[![DOI](https://zenodo.org/badge/958300487.svg)](https://doi.org/10.5281/zenodo.22695001)
 [![Pytest](https://github.com/danikiev/PyNetDesign/actions/workflows/pytest.yml/badge.svg)](https://github.com/danikiev/PyNetDesign/actions/workflows/pytest.yml)
 [![Docs](https://github.com/danikiev/PyNetDesign/actions/workflows/docs.yml/badge.svg)](https://github.com/danikiev/PyNetDesign/actions/workflows/docs.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellowgreen.svg)](https://github.com/danikiev/PyNetDesign/blob/main/LICENSE)
