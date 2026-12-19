@@ -14,6 +14,7 @@ VALID_WAVE_MODES = ("P", "SV", "SH", "S", "PS")
 S_WAVE_PHASES = ("SV", "SH")
 VALID_DETECTION_PHASES = ("P", "S", "P and S", "P or S")
 VALID_GD_MODES = ("single", "any", "all")
+VALID_FS_FACTORS = ("constant", "plane_wave")
 
 # Root-mean-square radiation-pattern magnitudes over the focal sphere of a
 # double-couple source, after Boore and Boatwright (1984) and Hallo and Eisner
@@ -33,6 +34,15 @@ DAS_RECORD_TABLE_FILE = Path(__file__).with_name("das_record_table.npz")
 # Constants k of the corner frequency f_c = k beta / r_0 of the source model of
 # Madariaga (1976), for the P and the S wave, see calculate_corner_frequency
 MADARIAGA_CORNER_CONSTANTS = {"P": 0.32, "S": 0.21}
+
+# Plane-wave free-surface factor, see free_surface_pulse_factors: the records of the
+# receivers, and the frequency (Hz) at which the velocities of the model hold
+FS_RECORDS = ("displacement", "velocity", "acceleration")
+FS_REFERENCE_FREQUENCY = 50.0
+# Means of SV over the angles of incidence, see compute_free_surface_coefficients: the
+# largest half-width (degrees) and the number of angles
+FS_SV_MEAN_LIMIT = 20.0
+FS_SV_MEAN_NODES = 8
 
 
 def normalize_wave_mode(wave_mode: str) -> str:
@@ -183,6 +193,39 @@ def normalize_gd_mode(gd_mode: str = None) -> str:
     if mode not in VALID_GD_MODES:
         raise ValueError(f"Invalid gd_mode '{gd_mode}'. Must be one of {VALID_GD_MODES}.")
     return mode
+
+
+def normalize_fs_factor(fs_factor: str = None) -> str:
+    r"""
+    Return the canonical form of the free-surface factor.
+
+    With ``'constant'``, a receiver at the free surface records twice the incident
+    wave. With ``'plane_wave'``, every receiver gets the factor of a plane wave with the
+    pulse of the event, at its depth; see Section
+    :ref:`free_surface_boundary_condition` of the methodology.
+
+    Parameters
+    ----------
+    fs_factor : :obj:`str`, optional, default: None
+        Free-surface factor, ``'constant'`` or ``'plane_wave'``, in any letter case and
+        with surrounding whitespace ignored. If ``None``, ``'constant'``.
+
+    Returns
+    -------
+    fs_factor : :obj:`str`
+        Canonical free-surface factor, ``'constant'`` or ``'plane_wave'``.
+
+    Raises
+    ------
+    ValueError
+        If ``fs_factor`` is not one of the supported factors.
+    """
+    if fs_factor is None:
+        return "constant"
+    factor = str(fs_factor).strip().lower()
+    if factor not in VALID_FS_FACTORS:
+        raise ValueError(f"Invalid fs_factor '{fs_factor}'. Must be one of {VALID_FS_FACTORS}.")
+    return factor
 
 
 def phase_radiation_pattern(phase: str) -> float:
@@ -436,10 +479,101 @@ def check_stress_drop(stress_drop, f_p_corner=None, f_s_corner=None, f_p=None, f
     if f_p is not None or f_s is not None:
         raise ValueError("stress_drop cannot be used with fixed frequencies of the phases (f_p, f_s)")
 
+
+def _guarded_threshold_moment(residual: Callable, m0: np.ndarray, tolerance: float,
+                              max_iterations: int, strict: bool) -> np.ndarray:
+    r"""
+    The iteration of :func:`solve_threshold_moment` with ``guard``, for the residual
+    :math:`h(u)` and from the thresholds ``m0``.
+    """
+    # A secant step inside a bracket is taken if it is shorter than this part of the step
+    # before the last one, as in Brent's method
+    shrink = 0.5
+    # The longest secant step toward the open side of a bracket, in plain steps
+    open_steps = 8.0
+    # The steps stay below the seismic moment of Mw 12, larger than that of any earthquake
+    largest = np.log(10.0) * (1.5 * 12.0 + 9.1)
+
+    start = np.isfinite(m0) & (m0 > 0)
+    active = start.copy()
+    failed = np.zeros(m0.shape, dtype=bool)
+    plain = np.ones(m0.shape, dtype=bool)
+    u = np.log(np.where(start, m0, 1.0))
+    evaluated = u.copy()
+    lower, upper = np.full(m0.shape, -np.inf), np.full(m0.shape, np.inf)
+    limit = np.full(m0.shape, np.inf)
+    u_prev, h_prev, last_step, older_step, result = np.full((5, *m0.shape), np.nan)
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        for _ in range(max_iterations):
+            if not active.any():
+                break
+            # A receiver that has stopped keeps its last point
+            evaluated = np.where(active, u, evaluated)
+            h = np.where(active, residual(evaluated), np.nan)
+            # The threshold lies above a point that the receiver does not record and below
+            # a point that it records. An undefined threshold below a point that it records
+            # counts as one that it does not record
+            upper = np.where(active & (h < 0), np.minimum(upper, u), upper)
+            below = active & ((h > 0) | (np.isnan(h) & np.isfinite(upper) & (u < upper)))
+            lower = np.where(below, np.maximum(lower, u), lower)
+            closed = np.isfinite(lower) & np.isfinite(upper)
+            secant = np.where(np.isfinite(h) & np.isfinite(h_prev), u - h * (u - u_prev) / (h - h_prev), np.nan)
+            # An undefined threshold outside a closed bracket: the plain step from the point
+            # before it instead, and no threshold if this was the plain step. There is no
+            # threshold above Mw 12 either
+            undefined = active & ~np.isfinite(h) & ~closed
+            retry = undefined & ~plain & np.isfinite(h_prev)
+            lost = (undefined & ~retry) | (active & (u >= largest) & (h > 0))
+            done = active & ~undefined & ~lost & ((np.abs(h) <= tolerance) | (upper - lower <= tolerance)
+                                                  | (np.abs(secant - u) <= tolerance))
+            # A bracket that closes at an undefined threshold gives its end that the receiver records
+            result = np.where(done, np.where(np.isfinite(h), u, upper), result)
+            failed |= lost & np.isfinite(upper)
+            active &= ~(done | lost)
+            # The step after a retry stays below half the distance to the undefined threshold
+            retry_point = u_prev + h_prev
+            limit = np.where(retry, 0.5 * np.abs(u - retry_point), limit)
+            stuck = retry & ~(limit > tolerance)
+            failed |= stuck & np.isfinite(upper)
+            active &= ~stuck
+            retry &= ~stuck
+            u = np.where(retry, retry_point, u)
+            plain |= retry
+            last_step = np.where(retry, np.abs(h_prev), last_step)
+            # Inside a closed bracket, the secant step if the steps shrink fast enough, else
+            # the middle. Toward the open side of a bracket, the secant step with a limited
+            # length, else the plain step, or twice the last step if this is longer
+            move = active & ~retry
+            inside = (secant > lower) & (secant < upper)
+            stalled = np.isfinite(older_step) & ~(np.abs(secant - u) < shrink * older_step)
+            use_middle = move & closed & (~inside | stalled | ~np.isfinite(h))
+            use_secant = move & inside & ~use_middle & (closed | (np.sign(secant - u) == np.sign(h)))
+            longest = np.minimum(np.fmax(open_steps * np.abs(h), 2.0 * last_step), limit)
+            toward = np.where(closed, secant, u + np.sign(secant - u) * np.minimum(np.abs(secant - u), longest))
+            expand = u + np.sign(h) * np.minimum(np.fmax(np.abs(h), 2.0 * last_step), limit)
+            target = np.minimum(np.where(use_secant, toward, np.where(use_middle, 0.5 * (lower + upper), expand)),
+                                largest)
+            limit = np.where(move, np.inf, limit)
+            u_prev, h_prev = np.where(move, u, u_prev), np.where(move, h, h_prev)
+            older_step = np.where(move, last_step, older_step)
+            last_step = np.where(move, np.abs(target - u), last_step)
+            plain = np.where(move, target == u + h, plain)
+            u = np.where(move, target, u)
+        failed |= active
+        if strict and failed.any():
+            raise RuntimeError("The smallest detectable seismic moment did not converge")
+        # A receiver whose iteration does not converge: the smallest moment of its steps that
+        # it records, NaN if it records none of them
+        result = np.where(failed, np.where(np.isfinite(upper), upper, np.nan), result)
+        return np.where(start, np.exp(result), m0)
+
+
 def solve_threshold_moment(moment_at_corner: Callable,
                            corner_of_moment: Callable,
                            tolerance: float = 1e-12,
-                           max_iterations: int = 200) -> np.ndarray:
+                           max_iterations: int = 200,
+                           guard: bool = False,
+                           strict: bool = False) -> np.ndarray:
     r"""
     Calculates the smallest detectable seismic moment of every receiver when the
     corner frequency follows the seismic moment of the event.
@@ -471,6 +605,21 @@ def solve_threshold_moment(moment_at_corner: Callable,
     :math:`10^{-8}` (:func:`das_record_response`). Undefined, zero and infinite
     thresholds at the start stay as they are.
 
+    The plane-wave free-surface factor (:func:`compute_free_surface_coefficients`) also
+    follows the corner frequency, and can change faster with it than the rest of the
+    threshold. The steps above can then converge slowly or oscillate, and :math:`h` can
+    have more than one root. With ``guard=True``, the steps stay between a
+    :math:`u` that the receiver does not record (:math:`h > 0`) and one that it records
+    (:math:`h < 0`), once both are known: the step is the secant step if it lies between
+    them and the steps shrink fast enough, as in the method of :cite:t:`Brent1973`, and else the
+    middle. Where :math:`h` has more than one root, the result is the one that the steps
+    reach from the start. A receiver that does not record an event of :math:`M_w` 12 has
+    no threshold (NaN).
+
+    Where the iteration of a receiver does not converge, it gets an approximate
+    threshold: the last step, or with ``guard=True`` the smallest seismic moment of its
+    steps that it records. With ``strict=True``, this is an error instead.
+
     Parameters
     ----------
     moment_at_corner : callable
@@ -482,6 +631,12 @@ def solve_threshold_moment(moment_at_corner: Callable,
         Largest change of :math:`\ln M_0` of any receiver at the last step.
     max_iterations : :obj:`int`, optional, default: 200
         Largest number of steps.
+    guard : :obj:`bool`, optional, default: ``False``
+        Keep the steps between a seismic moment that the receiver does not record and one
+        that it records, for a free-surface factor that follows the corner frequency.
+    strict : :obj:`bool`, optional, default: ``False``
+        Raise an error if the iteration of a receiver does not converge, instead of
+        giving it an approximate threshold.
 
     Returns
     -------
@@ -491,12 +646,15 @@ def solve_threshold_moment(moment_at_corner: Callable,
     Raises
     ------
     RuntimeError
-        If the iteration does not converge.
+        If ``strict`` is True and the iteration does not converge.
     """
     m0 = np.asarray(moment_at_corner(100.0), dtype=float)
 
     def residual(u):
         return np.log(np.asarray(moment_at_corner(corner_of_moment(np.exp(u))), dtype=float)) - u
+
+    if guard:
+        return _guarded_threshold_moment(residual, m0, tolerance, max_iterations, strict)
 
     active = np.isfinite(m0) & (m0 > 0)
     lost = np.zeros(m0.shape, dtype=bool)
@@ -523,11 +681,14 @@ def solve_threshold_moment(moment_at_corner: Callable,
                 secant = active & (slope > -2.0) & (slope < 0.0)
                 step = np.where(secant, -h / slope, h)
             step = np.where(active, step, 0.0)
-            if np.all(np.abs(step[active]) <= tolerance):
-                return np.where(active, np.exp(np.where(active, u + step, 0.0)), np.where(lost, np.nan, m0))
             u_prev, h_prev = u, h
             u = u + step
-    raise RuntimeError("The smallest detectable seismic moment did not converge")
+            if np.all(np.abs(step[active]) <= tolerance):
+                break
+        else:
+            if strict:
+                raise RuntimeError("The smallest detectable seismic moment did not converge")
+        return np.where(active, np.exp(np.where(active, u, 0.0)), np.where(lost, np.nan, m0))
 
 def reshape_data(data: np.ndarray,
                  x: np.ndarray,
@@ -1390,27 +1551,392 @@ def _free_surface_depth_weights(station_coords: np.ndarray,
     return weights
 
 
+def _free_surface_receivers(station_coords: np.ndarray, geometry_df: Optional[pd.DataFrame], amps_type: Optional[str]):
+    r"""
+    What each receiver records, for :func:`free_surface_pulse_factors`.
+
+    Returns the kind of every receiver, the unit tangent of its fiber, the two ends of
+    its gauge relative to the channel, of shape (n_receivers, 2, 3), and its record. The
+    gauge ends half the gauge length before and after the channel along the cable, at
+    most at the ends of the cable segment, with the cable straight between the channels.
+    The tangents and the ends are NaN for a station. The types of the data are those of
+    the geometries in ``geometry_df``, or ``amps_type`` without a geometry.
+    """
+    kinds = np.full(len(station_coords), '3C', dtype=object)
+    tangents = _das_fiber_tangents(station_coords, geometry_df)
+    ends = np.full((len(station_coords), 2, 3), np.nan)
+    data_types = np.full(len(station_coords), amps_type, dtype=object)
+    if geometry_df is not None:
+        if is_combined_geometry(geometry_df):
+            sources = geometry_df.index.get_level_values('source')
+            for geometry_name in geometry_df.get_names():
+                data_types[sources == geometry_name] = geometry_df.recover(geometry_name).attrs.get('noise_type')
+        else:
+            data_types[:] = geometry_df.attrs.get('noise_type')
+        if 'Components' in geometry_df.columns:
+            kinds[(geometry_df['Components'] == 'Z').to_numpy()] = 'Z'
+    records = np.full(len(station_coords), 'velocity', dtype=object)
+    records[(data_types == 'displacement') | (data_types == 'strain')] = 'displacement'
+    records[data_types == 'acceleration'] = 'acceleration'
+    for group_indices, gauge_length in _das_groups_from_geometry(geometry_df):
+        kinds[group_indices] = 'DAS'
+        group_coords = station_coords[group_indices]
+        for segment in _split_das_segments(group_coords):
+            coords = group_coords[segment]
+            positions = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(coords, axis=0), axis=1))))
+            for end, offset in enumerate((-0.5 * gauge_length, 0.5 * gauge_length)):
+                # np.interp gives the end of the segment beyond it
+                points = np.stack([np.interp(positions + offset, positions, axis) for axis in coords.T], axis=1)
+                ends[group_indices[segment], end] = points - coords
+    return kinds, tangents, ends, records
+
+
+def free_surface_pulse_factors(phase: str,
+                               kinds,
+                               p,
+                               v_p: float,
+                               v_s: float,
+                               t_star,
+                               corner_frequency,
+                               depth,
+                               gauge_ends=None,
+                               tangents=None,
+                               s_minus_p=None,
+                               record='velocity',
+                               weights=None) -> np.ndarray:
+    r"""
+    Free-surface factor of a plane wave with the pulse of an event, for pairs of a wave
+    and a receiver.
+
+    A plane P, SV or SH wave with the horizontal slowness :math:`p` reaches the free
+    surface of a homogeneous half-space. The surface reflects P and SV as P and SV waves
+    with the same :math:`p`, and SH as SH (:cite:t:`AkiRichards2002`, Section 5.2). The
+    record of a receiver at the depth :math:`z` is the sum of the incident wave and of
+    the reflected waves, which arrive later. Beyond the critical angle of SV, the
+    reflected P wave decays with the depth, and the waves have complex amplitudes.
+
+    The incident wave has the pulse of :func:`das_record_table`, with the corner
+    frequency :math:`f_c` and the attenuation :math:`t^*`, as a record of the
+    displacement, the particle velocity or the acceleration. A three-component station
+    records the length of its vector, a vertical-component station its vertical
+    component, and a DAS channel the motion along its fiber at one end of its gauge minus
+    that at the other end.
+
+    The factor is the peak of the record divided by the peak of the record of the
+    incident wave alone. Both are the peaks in the window of the phase, from
+    :math:`T_d/2` before the incident wave arrives to :math:`5T_d/2` after it, with the
+    duration :math:`T_d = \max(1/f_c, \pi t^*)` of the pulse. The window of P ends at
+    most :math:`T_d/2` before S arrives, but at least :math:`T_d/2` after P. A reflected
+    wave that arrives more than :math:`3T_d` after the incident wave, or that decays
+    over more than :math:`4T_d` before it reaches the receiver, is left out. Without a
+    reflected wave, the factor is 1.
+
+    The factors are within 2 % of a Fourier synthesis of these waves. The function uses
+    tables of the pulse for :math:`f_c t^*` from :math:`10^{-3}` to :math:`10^3`; outside
+    them, it takes the nearest value. Numba compiles it at the first run, which takes
+    some seconds.
+
+    Parameters
+    ----------
+    phase : :obj:`str`
+        Phase of the incident wave, ``'P'``, ``'SV'`` or ``'SH'``.
+    kinds : :obj:`str` or array_like
+        Kind of every receiver, ``'3C'``, ``'Z'`` or ``'DAS'``.
+    p : array_like
+        Horizontal slowness of every pair (s/m), of shape (n,), or the slownesses of a
+        mean over the angles of incidence, of shape (n, m): the factor is then the ratio
+        of the mean peaks.
+    v_p, v_s : :obj:`float`
+        P- and S-wave velocities of the half-space (m/s).
+    t_star : :obj:`float` or array_like
+        Attenuation :math:`t^*` along the ray of every pair (s).
+    corner_frequency : :obj:`float` or array_like
+        Corner frequency :math:`f_c` of the event (Hz).
+    depth : :obj:`float` or array_like
+        Depth of every receiver below the free surface (m), at least 0.
+    gauge_ends : array_like, optional
+        For DAS channels, the horizontal distance of the two ends of the gauge from the
+        channel along the horizontal direction of propagation, and their depths below the
+        free surface (m), of shape (n, 2, 2).
+    tangents : array_like, optional
+        For DAS channels, the components of the unit tangent of the fiber along the
+        horizontal direction of propagation, across it and along the vertical, positive
+        down, of shape (n, 3).
+    s_minus_p : :obj:`float` or array_like, optional
+        Time between the arrivals of P and S (s), for the window of P. If ``None``, the
+        window does not depend on S.
+    record : :obj:`str` or array_like, optional, default: ``'velocity'``
+        Record of every receiver, ``'displacement'``, ``'velocity'`` or
+        ``'acceleration'``.
+    weights : array_like, optional
+        Weights of the slownesses of a mean, of the shape of ``p``. If ``None``, equal
+        weights.
+
+    Returns
+    -------
+    factors : :obj:`numpy.ndarray`
+        Free-surface factors, of shape (n,). 1 where the receiver records nothing of the
+        incident wave, and 0 where the reflected waves cancel it.
+
+    Raises
+    ------
+    ValueError
+        If ``phase``, ``kinds`` or ``record`` is not one of the supported values, or if a
+        slowness, :math:`t^*` or a corner frequency is not valid.
+    """
+    # Numba is needed only here
+    from pynetdesign.modelling import _free_surface_kernel as kernel
+
+    phase = normalize_wave_mode(phase)
+    if phase not in ("P", "SV", "SH"):
+        raise ValueError("Free surface phases must be P, SV, or SH.")
+    p = np.array(p, dtype=float, ndmin=1, order='C')
+    if p.ndim == 1:
+        p = p[:, np.newaxis]
+    n = len(p)
+    if n == 0:
+        return np.empty(0)
+
+    def column(values, shape=()):
+        # A new array: a read-only one would compile the kernel once more
+        return np.array(np.broadcast_to(np.asarray(values, dtype=float), (n, *shape)), order='C')
+
+    def codes(values, names, what):
+        values = np.broadcast_to(np.asarray(values, dtype=object), (n,))
+        result = np.select([values == name for name in names], range(len(names)), -1).astype(np.int64)
+        if np.any(result < 0):
+            raise ValueError(f"{what} must be one of {names}.")
+        return result
+
+    kinds = codes(kinds, ("3C", "Z", "DAS"), "The kind of a receiver")
+    records = codes(record, FS_RECORDS, "The record of a receiver")
+    t_star, corner_frequency = column(t_star), column(corner_frequency)
+    if not (np.all(np.isfinite(p)) and np.all((t_star >= 0) & np.isfinite(t_star))
+            and np.all((corner_frequency > 0) & np.isfinite(corner_frequency))):
+        raise ValueError("The slowness must be finite, t* finite and not negative, and the corner frequency finite "
+                         "and positive.")
+
+    # The tables of the pulse on both sides of x = f_c t*. Outside the tables, t* grows or
+    # f_c falls to their nearest x
+    grid = np.log10(kernel.PULSE_X)
+    t_star = np.maximum(t_star, kernel.PULSE_X[0] / corner_frequency)
+    x = np.minimum(corner_frequency * t_star, kernel.PULSE_X[-1])
+    position = np.clip((np.log10(x) - grid[0]) / (grid[1] - grid[0]), 0.0, grid.size - 1.0)
+    node = np.minimum(np.floor(position).astype(np.int64), grid.size - 2)
+    keys, rows = np.unique(np.stack([node, node + 1], axis=1) + grid.size * records[:, np.newaxis],
+                           return_inverse=True)
+    # Only SV has evanescent waves
+    tables = kernel.pulse_tables(keys % grid.size, [FS_RECORDS[key // grid.size] for key in keys], phase == "SV")
+
+    peaks = np.empty((n, 2))
+    kernel.record_peaks(("P", "SV", "SH").index(phase), kinds, p,
+                        column(1.0 if weights is None else weights, p.shape[1:]), float(v_p), float(v_s), t_star, x,
+                        column(depth), column(0.0 if gauge_ends is None else gauge_ends, (2, 2)),
+                        column(0.0 if tangents is None else tangents, (3,)),
+                        column(np.inf if s_minus_p is None else s_minus_p), FS_REFERENCE_FREQUENCY,
+                        rows.reshape(n, 2).astype(np.int64), position - node, tables, peaks)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        factors = np.where(peaks[:, 1] > 0.0, peaks[:, 0] / peaks[:, 1], 1.0)
+    # The rounding error of waves that cancel, as P at grazing incidence at the surface
+    factors[factors < 1e-12] = 0.0
+    return factors
+
+
+def _sv_mean_angles(angle: np.ndarray, half_width: np.ndarray, critical: float):
+    r"""
+    Angles of incidence and weights of the means of SV over the angles within
+    ``half_width`` of ``angle``, from 0 to 90 degrees, of shape (n, FS_SV_MEAN_NODES);
+    all angles in radians.
+
+    The nodes are those of Gauss and Legendre. Where the critical angle lies inside, they
+    are split there, where the factor has a cusp, in proportion to the widths of the two
+    sides, with at least two nodes on each side.
+    """
+    low, high = np.maximum(angle - half_width, 0.0), np.minimum(angle + half_width, 0.5 * np.pi)
+    inside = (low < critical) & (critical < high)
+    middle = np.where(inside, critical, high)
+    n_low = np.clip(np.rint(FS_SV_MEAN_NODES * (middle - low) / (high - low)), 2, FS_SV_MEAN_NODES - 2)
+    n_low = np.where(inside, n_low, FS_SV_MEAN_NODES).astype(int)
+    angles, weights = np.empty((2, len(angle), FS_SV_MEAN_NODES))
+    for count in np.unique(n_low):
+        rows = np.flatnonzero(n_low == count)
+        for start, stop, columns in ((low, middle, np.arange(count)),
+                                     (middle, high, np.arange(count, FS_SV_MEAN_NODES))):
+            if columns.size:
+                nodes, node_weights = np.polynomial.legendre.leggauss(columns.size)
+                half = 0.5 * (stop - start)[rows, np.newaxis]
+                angles[np.ix_(rows, columns)] = start[rows, np.newaxis] + half * (1.0 + nodes)
+                weights[np.ix_(rows, columns)] = half * node_weights
+    return angles, weights
+
+
+class _PlaneWaveCoefficients:
+    r"""
+    Free surface coefficients with the plane-wave factor, see
+    :func:`compute_free_surface_coefficients`.
+
+    ``coefficients(phase, corner_frequency)`` gives the coefficients of a phase for a
+    corner frequency (Hz), or for an array of corner frequencies of the shape
+    (n_grid_points, n_stations), as in the iteration of :func:`solve_threshold_moment`.
+    For an array, the factor of each pair is interpolated linearly in :math:`\log f_c`
+    between the nearest corner frequencies :math:`10^{k/16}` Hz, so that it changes
+    continuously with the corner frequency. The last three factors of each pair are kept
+    for the next steps of the iteration.
+    """
+    NODES_PER_DECADE = 16
+    KEPT = 3
+    # Pairs of a grid point and a receiver that are computed at a time
+    CHUNK = 2**16
+
+    def __init__(self, station_coords, grid_coords, surface_weights, fs_depth, geometry_df, v_p, v_s, t_star,
+                 amps_type):
+        self.station_coords, self.grid_coords = station_coords, grid_coords
+        self.shape = (len(grid_coords), len(station_coords))
+        self.v_p, self.v_s = v_p, v_s
+        self.t_star = {phase: np.broadcast_to(values, self.shape) for phase, values in t_star.items()}
+        self.kinds, self.tangents, offsets, self.records = _free_surface_receivers(station_coords, geometry_df,
+                                                                                   amps_type)
+        # A receiver with a Surface weight is at the free surface, whatever its depth
+        self.weighted = surface_weights is not None
+        self.weights = surface_weights if self.weighted else np.ones(self.shape[1])
+        depth = np.zeros(self.shape[1]) if self.weighted else station_coords[:, 2] - fs_depth
+        # The free surface cuts the gauge of a channel below it: an end above the surface
+        # moves along the fiber to the surface. A receiver above the surface is at it
+        ends = depth[:, np.newaxis] + offsets[:, :, 2]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            offsets *= np.where((ends < 0.0) & (depth[:, np.newaxis] >= 0.0),
+                                depth[:, np.newaxis] / (depth[:, np.newaxis] - ends), 1.0)[:, :, np.newaxis]
+        self.end_offsets = offsets[:, :, :2]
+        self.end_depths = np.maximum(depth[:, np.newaxis] + offsets[:, :, 2], 0.0)
+        self.depths = np.maximum(depth, 0.0)
+        self.kept = {}
+
+    def __call__(self, phase, corner_frequency=None):
+        corner_frequency = 100.0 if corner_frequency is None else corner_frequency
+        size = self.shape[0] * self.shape[1]
+        if np.ndim(corner_frequency) == 0:
+            factors = self._factors(phase, np.arange(size), float(corner_frequency))
+        else:
+            corner_frequency = np.broadcast_to(corner_frequency, self.shape).ravel()
+            factors = np.full(size, np.nan)
+            pairs = np.flatnonzero(np.isfinite(corner_frequency) & (corner_frequency > 0))
+            position = self.NODES_PER_DECADE * np.log10(corner_frequency[pairs])
+            node = np.floor(position).astype(np.int64)
+            factors[pairs] = ((node + 1 - position) * self._node_factors(phase, pairs, node)
+                              + (position - node) * self._node_factors(phase, pairs, node + 1))
+        coefficients = factors.reshape(self.shape) * self.weights + (1.0 - self.weights)
+        # A receiver that records nothing of the phase has no threshold
+        coefficients[coefficients == 0.0] = np.nan
+        return coefficients
+
+    def _node_factors(self, phase, pairs, nodes):
+        r"""Factors of the pairs ``pairs``, indices of the flattened coefficients, for the corner frequencies
+        :math:`10^{k/16}` Hz of the nodes ``nodes``."""
+        if phase not in self.kept:
+            size = self.shape[0] * self.shape[1]
+            self.kept[phase] = (np.full((size, self.KEPT), np.iinfo(np.int32).min, dtype=np.int32),
+                                np.zeros((size, self.KEPT), dtype=np.float32), np.zeros(size, dtype=np.int8))
+        kept_nodes, kept_factors, oldest = self.kept[phase]
+        match = kept_nodes[pairs] == nodes[:, np.newaxis]
+        factors = kept_factors[pairs, match.argmax(axis=1)]
+        missing = np.flatnonzero(~match.any(axis=1))
+        for node in np.unique(nodes[missing]):
+            rows = missing[nodes[missing] == node]
+            # In single precision, as it is kept, so that the next step finds the same factor
+            factors[rows] = self._factors(phase, pairs[rows], 10.0 ** (node / self.NODES_PER_DECADE))
+            slot = oldest[pairs[rows]]
+            kept_nodes[pairs[rows], slot] = node
+            kept_factors[pairs[rows], slot] = factors[rows]
+            oldest[pairs[rows]] = (slot + 1) % self.KEPT
+        return factors.astype(float)
+
+    def _factors(self, phase, pairs, corner_frequency):
+        r"""Factors of the pairs ``pairs`` for one corner frequency (Hz)."""
+        factors = np.ones(pairs.size)
+        for first in range(0, pairs.size, self.CHUNK):
+            grid, station = np.divmod(pairs[first:first + self.CHUNK], self.shape[1])
+            rays = self.grid_coords[grid] - self.station_coords[station]
+            # 1 for a ray that goes down to the receiver, and for a grid point at the receiver
+            rows = np.flatnonzero(np.any(rays != 0.0, axis=1) & ((rays[:, 2] >= 0.0) | self.weighted))
+            factors[first + rows] = self._plane_wave_factors(phase, grid[rows], station[rows], rays[rows],
+                                                             corner_frequency)
+        return factors
+
+    def _plane_wave_factors(self, phase, grid, station, rays, corner_frequency):
+        r"""Plane-wave factors of the rays ``rays`` from the receivers ``station`` to the grid points ``grid``."""
+        horizontal = np.hypot(rays[:, 0], rays[:, 1])
+        distance = np.hypot(horizontal, rays[:, 2])
+        t_star = self.t_star[phase][grid, station]
+        # The horizontal direction of propagation, towards the receiver, and the direction
+        # across it, as in _polarization_vectors for a vertical ray
+        slanted = horizontal > 1e-12 * distance
+        along = np.tile([1.0, 0.0], (len(rays), 1))
+        along[slanted] = -rays[slanted, :2] / horizontal[slanted, np.newaxis]
+        across = np.stack([-along[:, 1], along[:, 0]], axis=1)
+        fibers = self.tangents[station]
+        tangents = np.stack([np.sum(along * fibers[:, :2], axis=1), np.sum(across * fibers[:, :2], axis=1),
+                             fibers[:, 2]], axis=1)
+        gauge_ends = np.stack([np.sum(along[:, np.newaxis] * self.end_offsets[station], axis=2),
+                               self.end_depths[station]], axis=2)
+        s_minus_p = weights = None
+        if phase == 'SV':
+            # Means over the angles of the Fresnel zone of the curved wavefront
+            wavelength = self.v_s * np.maximum(1.0 / corner_frequency, np.pi * t_star)
+            half_width = np.minimum(np.sqrt(wavelength / distance), np.radians(FS_SV_MEAN_LIMIT))
+            angles, weights = _sv_mean_angles(np.arctan2(horizontal, np.abs(rays[:, 2])), half_width,
+                                              np.arcsin(self.v_s / self.v_p))
+            p = np.sin(angles) / self.v_s
+        elif phase == 'SH':
+            p = horizontal / distance / self.v_s
+        else:
+            p = horizontal / distance / self.v_p
+            s_minus_p = distance * (1.0 / self.v_s - 1.0 / self.v_p)
+        return free_surface_pulse_factors(phase, self.kinds[station], p, self.v_p, self.v_s, t_star, corner_frequency,
+                                          self.depths[station], gauge_ends, tangents, s_minus_p,
+                                          record=self.records[station], weights=weights)
+
+
 def compute_free_surface_coefficients(station_coords: np.ndarray,
                                       grid_coords: np.ndarray,
                                       station_coords_on_surface: np.ndarray = None,
                                       fs_mode: str = 'auto',
                                       fs_level: float = 0.0,
                                       fs_deviation: float = 1.0,
-                                      geometry_df: Optional[pd.DataFrame] = None):
+                                      geometry_df: Optional[pd.DataFrame] = None,
+                                      fs_factor: str = 'constant',
+                                      phases=("P", "SV", "SH"),
+                                      v_p: float = None,
+                                      v_s: float = None,
+                                      t_star: dict = None,
+                                      corner_frequency=None,
+                                      amps_type: str = None,
+                                      return_function: bool = False):
     r"""
-    Compute free surface amplification coefficients for each station and grid point.
+    Compute free surface amplification coefficients for each phase, station and grid
+    point.
 
-    A receiver recording at the free surface sees an amplitude approximately twice
-    that of the incident wave, which is the exact amplification for normal or
-    near-normal incidence. The coefficient is applied per station, so that a
-    geometry combining surface receivers with receivers at depth is treated
-    correctly.
+    The coefficient is applied per station, so that a geometry combining surface
+    receivers with receivers at depth is treated correctly. See Section
+    :ref:`free_surface_boundary_condition` of the methodology.
 
-    A DAS channel records the strain along the fiber, which the free surface doubles
-    along a horizontal fiber, but not along a fiber that leaves the surface. A DAS
-    channel is therefore on the free surface only if its cable stays within
-    ``fs_deviation`` of the free surface level over the whole gauge length of the
-    channel. The DAS channels and their gauge lengths come from ``geometry_df``.
+    With ``fs_factor='constant'``, a receiver recording at the free surface sees an
+    amplitude twice that of the incident wave, which is the exact amplification for
+    normal or near-normal incidence. A DAS channel records the strain along the fiber,
+    which the free surface doubles along a horizontal fiber, but not along a fiber that
+    leaves the surface. A DAS channel is therefore on the free surface only if its cable
+    stays within ``fs_deviation`` of the free surface level over the whole gauge length
+    of the channel. The DAS channels and their gauge lengths come from ``geometry_df``.
+
+    With ``fs_factor='plane_wave'``, every receiver gets the factor of a plane wave with
+    the pulse of the event, at its depth below the free surface level
+    (:func:`free_surface_pulse_factors`), for the angle of the straight ray and for the
+    record that its data measure: the displacement for displacement and strain data, the
+    acceleration for acceleration data and the particle velocity otherwise. The factor of
+    SV is the ratio of the mean peaks over the angles of incidence within
+    :math:`\min(\sqrt{\lambda/R}, 20^\circ)` of that of the ray, with the wavelength
+    :math:`\lambda` and the distance :math:`R`. A ray that goes down to the receiver,
+    from a grid point above it, gets the factor 1. A receiver that records nothing of a
+    phase, such as P at grazing incidence at the surface, gets the coefficient NaN.
 
     Parameters
     ----------
@@ -1432,23 +1958,46 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         is used when available, otherwise stations are considered to be on the
         free surface when their Z coordinate deviates from the free surface level
         by no more than ``fs_deviation``; for a DAS channel, this must hold over
-        its whole gauge length.
+        its whole gauge length. With ``fs_factor='plane_wave'``, the factor follows
+        from the depth of the receiver instead, and the weights of
+        ``station_coords_on_surface`` blend no amplification with the factor at the
+        free surface.
     fs_level : :obj:`float`, optional, default: 0.0
         Level of the free surface in metres above the reference level.
     fs_deviation : :obj:`float`, optional, default: 1.0
         Permitted deviation from the free surface level in metres, must be
-        non-negative.
+        non-negative. Not used with ``fs_factor='plane_wave'``.
     geometry_df : :obj:`pandas.DataFrame`, optional
         Geometry with the rows of ``station_coords``, used to find the DAS channels
         and their gauge lengths, also in a combined geometry. If ``None``, every
-        receiver is treated as a station.
+        receiver is treated as a station. With ``fs_factor='plane_wave'``, it also
+        gives the types of the data and the vertical-component stations.
+    fs_factor : :obj:`str`, optional, default: ``'constant'``
+        Free-surface factor, ``'constant'`` or ``'plane_wave'``. The velocities,
+        :math:`t^*`, the corner frequency and the type of the data are used only for
+        ``'plane_wave'``.
+    phases : sequence of :obj:`str`, optional, default: ``("P", "SV", "SH")``
+        Phases to compute coefficients for, drawn from 'P', 'SV' and 'SH'.
+    v_p, v_s : :obj:`float`, optional
+        P- and S-wave velocities (m/s).
+    t_star : :obj:`dict`, optional
+        Attenuation :math:`t^*` along the rays of each phase (s), arrays of shape
+        (n_grid_points, n_stations).
+    corner_frequency : :obj:`float` or :obj:`numpy.ndarray`, optional, default: None (100 Hz)
+        Corner frequency of the event (Hz), one value or an array of shape
+        (n_grid_points, n_stations).
+    amps_type : :obj:`str`, optional
+        Type of the data without ``geometry_df``, such as ``'velocity'``.
+    return_function : :obj:`bool`, optional, default: ``False``
+        Return the function that gives the coefficients of a phase for a corner
+        frequency, instead of the coefficients.
 
     Returns
     -------
-    fs_coef_p : :obj:`numpy.ndarray`
-        Free surface coefficients for P waves, of shape (n_grid_points, n_stations)
-    fs_coef_s : :obj:`numpy.ndarray`
-        Free surface coefficients for S waves, of shape (n_grid_points, n_stations)
+    fs_coef : :obj:`dict` or callable
+        Mapping from phase name to an array of coefficients of shape
+        (n_grid_points, n_stations), or the function
+        ``fs_coef(phase, corner_frequency)`` with ``return_function=True``.
 
     Raises
     ------
@@ -1456,7 +2005,8 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         If ``fs_level`` is not a scalar, ``fs_deviation`` is negative,
         ``station_coords_on_surface`` has the wrong shape or values outside
         [0, 1], ``geometry_df`` and ``station_coords`` differ in the number of
-        receivers, or ``fs_mode`` is not one of the supported modes.
+        receivers, ``fs_mode``, ``fs_factor`` or a phase is not one of the supported
+        values, or ``fs_factor='plane_wave'`` lacks the velocities or :math:`t^*`.
 
     Notes
     -----
@@ -1492,6 +2042,22 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
     if geometry_df is not None and len(geometry_df) != n_stations:
         raise ValueError("Geometry and station coordinates must have the same number of stations.")
 
+    phases = tuple(dict.fromkeys(normalize_wave_mode(phase) for phase in phases))
+    if any(phase not in ("P", "SV", "SH") for phase in phases):
+        raise ValueError("Free surface phases must be P, SV, or SH.")
+
+    if normalize_fs_factor(fs_factor) == 'plane_wave' and fs_mode in ('auto', 'on'):
+        if v_p is None or v_s is None or not v_p > v_s > 0:
+            raise ValueError("fs_factor='plane_wave' needs the P- and S-wave velocities, v_p > v_s > 0.")
+        if t_star is None or any(phase not in t_star for phase in phases):
+            raise ValueError("fs_factor='plane_wave' needs t_star of every phase.")
+        coefficients = _PlaneWaveCoefficients(station_coords, grid_coords,
+                                              surface_weights if fs_mode == 'auto' else None, fs_depth,
+                                              geometry_df, v_p, v_s, t_star, amps_type)
+        if return_function:
+            return coefficients
+        return {phase: coefficients(phase, corner_frequency) for phase in phases}
+
     # Simple free-surface approximation: amplitudes are doubled at the surface
     full_fs_coef = 2.0
 
@@ -1512,8 +2078,10 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         (n_grid_points, n_stations)
     ).astype(float, copy=True)
 
-    # The same coefficients are used for P and S waves
-    return fs_coef, fs_coef
+    # The same coefficients are used for every phase and corner frequency
+    if return_function:
+        return lambda phase, corner_frequency=None: fs_coef
+    return {phase: fs_coef for phase in phases}
 
 
 def _unit_vectors(vectors: np.ndarray) -> np.ndarray:

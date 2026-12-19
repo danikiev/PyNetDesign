@@ -41,6 +41,8 @@ The runtime dependencies are declared in ``pyproject.toml`` and installed by ``p
      - plotting
    * - `cmcrameri <https://pypi.org/project/cmcrameri/>`_
      - perceptually uniform scientific colour maps
+   * - `numba <https://numba.pydata.org/>`_
+     - compiled core of the plane-wave free-surface factor (option ``fs_factor``)
 
 Two optional groups are available: ``dev`` adds ``pytest`` and an interactive Jupyter
 stack, and ``docs`` adds the Sphinx toolchain used to build this documentation.

@@ -27,8 +27,9 @@ microseismic monitoring network design, in particular:
 
 PyNetDesign stands on the open-source scientific Python ecosystem, and the author is
 grateful to the developers of `NumPy <https://numpy.org/>`_,
-`Pandas <https://pandas.pydata.org/>`_, `Matplotlib <https://matplotlib.org/>`_ and
-`cmcrameri <https://pypi.org/project/cmcrameri/>`_, as well as to the
+`Pandas <https://pandas.pydata.org/>`_, `Matplotlib <https://matplotlib.org/>`_,
+`cmcrameri <https://pypi.org/project/cmcrameri/>`_ and
+`Numba <https://numba.pydata.org/>`_, as well as to the
 `Sphinx <https://www.sphinx-doc.org>`_ project and the
 `PyData Sphinx theme <https://pydata-sphinx-theme.readthedocs.io>`_ used to build this
 documentation.

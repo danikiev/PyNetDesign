@@ -191,6 +191,11 @@ The iteration starts from the threshold with 100 Hz and takes secant steps of :m
 A receiver whose threshold becomes undefined during the iteration has no detectable magnitude.
 This happens to a DAS channel whose ray is almost perpendicular to its fiber: its threshold is very large, so the corner frequency of its threshold is very low, and its gauge response falls to zero within rounding errors, where the channel cannot record the phase.
 
+With ``fs_factor='plane_wave'`` (Section :ref:`free_surface_boundary_condition`), the free-surface factor also follows :math:`f_c`, and it can change faster with it than the rest of :math:`M_{0,i}`.
+The iteration then keeps its steps between a seismic moment that the receiver does not record and one that it records, and halves this interval where the secant steps do not shrink fast enough, as in the method of :cite:t:`Brent1973`.
+Equation :eq:`threshold_fixed_point` can then have more than one solution, of which the iteration gives one.
+A receiver whose iteration does not converge gets an approximate threshold, or an error with ``strict_nan_check=True``.
+
 Example :ref:`sphx_glr_examples_11_1_ms_homo_test_11.py` shows how the threshold of a station and of a DAS channel follows from Equation :eq:`threshold_fixed_point`, and how the stress drop changes the magnitude sensitivity of both networks.
 
 ----
@@ -252,7 +257,7 @@ polarization-aligned threshold
 :math:`\widetilde{U}_{\min,i}^{\phi} = C_\phi\,|U_{\min,i}(f)|/G_i^{\phi}` for phase
 :math:`\phi`, with :math:`G_i^{\phi} = 1` for a station. It is divided by the
 free-surface factor of Section :ref:`free_surface_boundary_condition` for receivers at
-the surface.
+or near the surface.
 
 .. _network_detectability:
 
@@ -364,8 +369,16 @@ Free surface boundary condition
 ===============================
 
 At the free surface boundary, incoming body waves are reflected, resulting in a complex interference pattern that modifies the recorded amplitude. 
-For the purposes of detectability, we approximate the recorded displacement amplitude to be twice that of the incident wave. 
-This approximation corresponds exactly to the free-surface amplification factor for normal or near-normal incidence, as derived from the free-surface reflection equations (:cite:t:`AkiRichards2002`, Section 5.2.2).
+The minimum amplitude of a receiver (Section :ref:`detection_threshold`) is divided by the free-surface factor :math:`F`: the peak of the record of the incident and the reflected waves together, divided by the peak of the record of the incident wave alone.
+The option ``fs_factor`` selects the factor (:func:`~pynetdesign.modelling.utils.compute_free_surface_coefficients`).
+``'constant'``, the default, uses the same value for all receivers on the free surface.
+``'plane_wave'`` computes the factor of each receiver from its depth, the phase, the angle of incidence and the pulse of the event.
+With ``fs_mode='off'``, :math:`F = 1` for every receiver.
+
+**Constant factor.**
+With ``fs_factor='constant'``, :math:`F = 2` for a receiver on the free surface, and :math:`F = 1` for all others.
+This approximation corresponds exactly to the free-surface amplification factor of the displacement for normal or near-normal incidence, as derived from the free-surface reflection equations (:cite:t:`AkiRichards2002`, Section 5.2.2).
+A station is on the free surface if it lies within :math:`\Delta z_{fs}` (``fs_deviation``) of the free surface level :math:`z_{fs}` (``fs_level``).
 
 A DAS channel records the strain along the fiber rather than the displacement (Section :ref:`detection_threshold`).
 At a traction-free horizontal surface, :math:`\sigma_{xz} = \sigma_{yz} = \sigma_{zz} = 0`, and the reflected waves share the horizontal slowness of the incident wave.
@@ -378,7 +391,7 @@ Along a vertical fiber, the strain at the surface follows from the horizontal st
 
 which vanishes for a P wave at normal incidence.
 Below the surface, the incident and the reflected waves interfere within a quarter of the wavelength.
-The factor of two is therefore applied to a DAS channel only if its cable stays within :math:`\Delta z_{fs}` (``fs_deviation``) of the free surface level :math:`z_{fs}` over the whole gauge length :math:`L_g` of the channel,
+The factor of two is therefore applied to a DAS channel only if its cable stays within :math:`\Delta z_{fs}` of the free surface level :math:`z_{fs}` over the whole gauge length :math:`L_g` of the channel,
 
 .. math::
 
@@ -386,7 +399,108 @@ The factor of two is therefore applied to a DAS channel only if its cable stays 
 
 where :math:`s_i` is the position of the channel along its cable and :math:`z(s)` is the depth of the cable, linear between the channels.
 A channel whose fiber leaves the surface within its gauge length is treated like the channels below it, without a factor.
-With ``fs_mode='auto'``, a ``Surface`` column of the geometry gives the weights of all receivers instead, DAS channels included.
+
+**Plane-wave factor.**
+With ``fs_factor='plane_wave'``, the incident wave is a plane wave that arrives along the straight ray, with the pulse of the event: the :math:`\omega^{-2}` source through the attenuation :math:`t^*` of the ray (Section :ref:`das_strain_response`).
+The free surface reflects P and SV as P and SV waves, and SH as SH.
+All these waves have the horizontal slowness :math:`p` of the incident wave, and the traction-free surface sets their amplitudes (:cite:t:`AkiRichards2002`, Section 5.2).
+With the P- and S-wave velocities :math:`\alpha` and :math:`\beta`, the vertical slownesses of P and S are
+
+.. math::
+
+   \xi = \left(\frac{1}{\alpha^2} - p^2\right)^{1/2},
+   \qquad
+   \eta = \left(\frac{1}{\beta^2} - p^2\right)^{1/2}.
+
+At the depth :math:`z` below the free surface, the reflected P wave arrives later than the incident wave by :math:`(q + \xi)\,z`, and the reflected S wave by :math:`(q + \eta)\,z`, where :math:`q` is the vertical slowness of the incident wave.
+The record of a receiver is therefore a sum of delayed copies of the pulse:
+
+- a three-component station records the length of the vector of the motion, and a vertical-component station its vertical component;
+- a DAS channel records the difference of the motion along the fiber between the two ends of its gauge (Equation :eq:`das_mean_strain`), and the free surface cuts a gauge that reaches above it.
+
+The motion is the quantity that the data measure: the displacement for displacement and strain data, the acceleration for acceleration data, and the particle velocity for velocity and strain-rate data.
+:math:`F` compares the peaks of the records with and without the reflected waves around the arrival of the phase, in a window of three times the duration of the pulse, :math:`T_d = \max(1/f_c,\ \pi t^*)` (:func:`~pynetdesign.modelling.utils.free_surface_pulse_factors`).
+The window of P is shorter where the S wave arrives soon after it.
+
+At the free surface, all waves arrive together.
+For an incident wave of unit amplitude, the horizontal and the vertical components of the motion are, up to their signs,
+
+.. math::
+   :label: free_surface_plane_wave
+
+   \text{P:}\quad u_r = \frac{4\alpha p\,\xi\eta}{\beta^2 D},\quad
+   u_z = \frac{2\alpha\xi X}{\beta^2 D};
+   \qquad
+   \text{SV:}\quad u_r = \frac{2\eta X}{\beta D},\quad
+   u_z = \frac{4p\,\xi\eta}{\beta D},
+
+with :math:`X = 1/\beta^2 - 2p^2` and :math:`D = X^2 + 4p^2\xi\eta`, and SH is doubled.
+Near normal incidence, the factor of a station is close to two, as with the constant factor (figure below).
+Towards grazing incidence, the reflected waves cancel the incident P wave, and the factor of a three-component station falls to zero.
+A receiver with :math:`F = 0` cannot record the phase and gives no detectable magnitude.
+Beyond the critical angle of SV, :math:`\arcsin(\beta/\alpha)`, the slowness :math:`\xi` is imaginary: the reflected P wave travels along the surface and decays with the depth, and the record has another shape than the pulse.
+A vertical fiber at the surface records little of a P wave from directly below, but much more than the incident strain of a P wave that arrives from the side: the surface turns the horizontal strain of this wave into vertical strain.
+
+.. figure:: figures/free_surface_angle.*
+   :name: fig_free_surface_angle
+   :width: 100%
+   :alt: Two line charts of the free-surface factor at the surface against the angle of incidence, for P and SV. (a) The factors of a three-component and of a vertical-component station are between 1.9 and 2.3 up to about 20 degrees. At larger angles, that of SV falls to about 0.4 for both stations, and that of P falls to 0 for the three-component station and rises above 5 for the vertical-component station. (b) The factor of a horizontal fiber is close to 2 at small angles, falls to 0 at grazing incidence for P, and has a minimum near 53 degrees for SV. The factor of a vertical fiber for P rises from 0.1 at small angles to 1 at 50 degrees and to more than 5 beyond 70 degrees, and for SV it stays below 1.
+
+   Plane-wave factor at the free surface against the angle of incidence, measured from the vertical.
+
+   Blue: P; orange: SV; dotted: the constant factor.
+   (a) A three-component station (solid) and a vertical-component station (dashed).
+   Both factors are close to the constant factor of 2 for waves from below and differ from it for waves from the side.
+   The factor of the vertical component for P grows towards 90° because the incident wave has little vertical motion there.
+   (b) A DAS channel with a short gauge on a horizontal fiber that points to the event (solid) and on a vertical fiber (dashed), with the constant factors 2 and 1.
+   The vertical line marks the critical angle of SV, around which its factor changes fast.
+   The model is that of the examples, for an event at 2 km with a corner frequency of 100 Hz and velocity or strain-rate data.
+
+Below the free surface, the waves interfere only while the reflected waves arrive within the pulse.
+At larger depths, they arrive after its peak, and :math:`F = 1`.
+The depth range of the interference thus grows with the length of the pulse, and so with the magnitude of the event (figure below).
+
+.. figure:: figures/free_surface_depth.*
+   :name: fig_free_surface_depth
+   :width: 100%
+   :alt: Two line charts of the free-surface factor of a P wave from directly below against the depth of the receiver, for events of magnitude minus 1, 1 and 3. (a) The factor of a station is 2 at the surface for all three events. It falls to 1 within about 6 m for magnitude minus 1, 16 m for magnitude 1 and 110 m for magnitude 3. (b) The factor of a channel of a vertical cable starts at 1.3 for magnitude minus 1 and at about 0.5 for magnitudes 1 and 3, rises above 1 at larger depths, up to 1.9 for magnitude minus 1, and returns to 1, over a depth range that grows with the magnitude.
+
+   Plane-wave factor against the depth of the receiver, for a P wave from directly below.
+
+   Darker lines show larger events, at a depth of 2 km and with a stress drop of 1 MPa (Section :ref:`corner_frequency`); dotted: the constant factor.
+   (a) A station records twice the incident wave at the surface, and less below it, down to a depth that grows with the magnitude.
+   (b) A channel of a vertical cable with a gauge length of 10 m.
+   The strain of the reflected wave has the opposite sign.
+   Near the top, it cancels much of the strain of the incident wave for the larger events, whose pulses are long.
+   Farther down, it arrives when the strain rate of the incident wave has changed its sign, and the channel records more than the incident wave.
+
+The wavefront of an event is curved, and the angle of incidence varies over the zone of the surface that forms the record, the Fresnel zone.
+This matters for SV, whose factor changes fast with the angle near the critical angle, and is zero at some angles where a plane wave would leave no record.
+For SV, both peaks are therefore means over the angles of incidence within
+
+.. math::
+   :label: free_surface_sv_mean
+
+   \Delta = \min\left(\sqrt{\beta T_d/R},\ 20^\circ\right)
+
+of that of the ray, the first in radians, with the wavelength :math:`\beta T_d` and the distance :math:`R` of the receiver from the event.
+:math:`F` is the ratio of the two means.
+
+The plane-wave factor does not change the receiver projection (Section :ref:`das_directionality`) and the gauge response (Section :ref:`das_strain_response`), which describe the record of the incident wave.
+It has these limits:
+
+- A ray that goes down to the receiver, from an event above it, has :math:`F = 1`.
+  The wave that the surface reflects to this receiver leaves the event upward, and its amplitude depends on the mechanism of the event.
+- A receiver above the free surface level is treated as a receiver on it, and ``fs_deviation`` is not used.
+- The computation takes longer than with the constant factor, mainly for S waves and with ``stress_drop``, where the pulse and the factor follow the corner frequency of the event (Section :ref:`corner_frequency`).
+  Numba compiles it at its first use, which takes some seconds.
+
+Example :ref:`sphx_glr_examples_14_1_ms_homo_test_14.py` shows how the plane-wave factor changes the magnitude sensitivity of surface stations and of a vertical DAS cable.
+
+**Surface weights.**
+With ``fs_mode='auto'``, a ``Surface`` column of the geometry gives the weights of all receivers instead of their depths, DAS channels included.
+A receiver with the weight :math:`w` gets the factor :math:`1 + (F_0 - 1)\,w`, with :math:`F_0 = 2`, or with its plane-wave factor at the free surface.
+With ``fs_mode='on'``, the column is not used.
 
 ----
 

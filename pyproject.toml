@@ -42,6 +42,7 @@ dependencies = [
     "pandas",
     "matplotlib",
     "cmcrameri",
+    "numba",
 ]
 dynamic = ["version"]
 

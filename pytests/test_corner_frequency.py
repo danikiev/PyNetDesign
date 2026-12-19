@@ -188,7 +188,7 @@ def test_omega_squared_factor():
 def test_solve_threshold_moment():
     """The solution is the fixed point M0 = M0_min(f_c(M0)), with f_c above the attenuation peak frequency for some
     receivers and below it for others; undefined, zero and infinite values at the start stay; an iteration that does
-    not converge raises."""
+    not converge gives its last step, here the first one, or raises with strict."""
     base = np.array([np.nan, np.inf, 0.0, 1e6, 1e9, 1e12, 1e15])
     f_att = 40.0
 
@@ -207,8 +207,12 @@ def test_solve_threshold_moment():
     assert np.any(fc > f_att) and np.any(fc < f_att)
     reference, _ = _plain(moment_at_corner, corner_of_moment)
     np.testing.assert_allclose(np.log(m0[3:]), np.log(reference[3:]), rtol=0, atol=1e-12)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        first = moment_at_corner(corner_of_moment(moment_at_corner(100.0)))
+    np.testing.assert_allclose(solve_threshold_moment(moment_at_corner, corner_of_moment, max_iterations=1)[3:],
+                               first[3:], rtol=1e-12)
     with pytest.raises(RuntimeError, match="converge"):
-        solve_threshold_moment(moment_at_corner, corner_of_moment, max_iterations=1)
+        solve_threshold_moment(moment_at_corner, corner_of_moment, max_iterations=1, strict=True)
 
 
 @pytest.mark.parametrize("amps_type", ["displacement", "velocity", "acceleration", "strain", "strain rate"])
@@ -394,6 +398,143 @@ def test_secant_step_to_an_undefined_threshold_takes_the_plain_step():
     m0 = solve_threshold_moment(moment_at_corner, corner_of_moment)
     np.testing.assert_allclose(np.log(m0), 0.0, rtol=0, atol=1e-12)
     np.testing.assert_allclose(points[1:5], [-1.0, -0.6, -0.6 + 0.264 * 0.4 / 0.136, -0.336], rtol=0, atol=1e-12)
+
+
+def _receivers(*residuals):
+    """``moment_at_corner`` and ``corner_of_moment`` of receivers whose residuals ln M0_min(f_c(e^u)) - u are the
+    functions ``residuals`` of u = ln M0; also the list of the points u at which they are evaluated."""
+    points = []
+
+    def corner_of_moment(m0):
+        return np.exp(-np.log(m0) / 3.0)
+
+    def moment_at_corner(fc):
+        u = np.broadcast_to(-3.0 * np.log(np.asarray(fc, dtype=float)), (len(residuals),))
+        points.append(u)
+        return np.exp(u + np.array([float(residual(x)) for residual, x in zip(residuals, u)]))
+
+    return moment_at_corner, corner_of_moment, points
+
+
+@pytest.mark.parametrize("residual", [lambda x: -4.5 * x, lambda x: -2.5 * x, lambda x: -1.96 * x, lambda x: -0.04 * x,
+                                      lambda x: -x - 3.5 * np.tanh(x), lambda x: -x - np.sign(x)],
+                         ids=["unstable", "growing", "slow oscillation", "slow", "cycle", "jump"])
+def test_guarded_iteration_finds_the_threshold_where_the_plain_one_does_not(residual):
+    """A free-surface factor that changes fast with the corner frequency: the plain iteration moves away from the
+    threshold, until it is undefined, ends in a cycle around it, or converges too slowly. The guarded steps find it."""
+    target = np.log(np.array([1e8, 3e10, 5e12]))
+    moment_at_corner, corner_of_moment, points = _receivers(*[lambda u, t=t: residual(u - t) for t in target])
+    with np.errstate(all="ignore"):
+        try:
+            plain, _ = _plain(moment_at_corner, corner_of_moment)
+        except RuntimeError:
+            plain = np.full(target.shape, np.nan)
+    assert np.all(np.isnan(plain))
+    points.clear()
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True)
+    np.testing.assert_allclose(np.log(m0), target, rtol=0, atol=1e-11)
+    assert len(points) < 60
+
+
+def test_guarded_steps_shrink_fast():
+    """Residuals with three steps of random heights and slopes. For a few of them, the secant steps between the two
+    sides of the threshold hardly shrink, and need hundreds of steps without the halved intervals."""
+    rng = np.random.default_rng(1)
+    centers, heights = rng.uniform(-4.0, 4.0, (2, 1000, 3))
+    slopes = 10.0**rng.uniform(-0.5, 4.0, (1000, 3))
+    residuals = [lambda u, c=c, a=a, s=s: 30.0 - u + np.sum(a * np.tanh(s * (u - 30.0 - c)))
+                 for c, a, s in zip(centers, heights, slopes)]
+    moment_at_corner, corner_of_moment, _ = _receivers(*residuals)
+    u = np.log(solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True, max_iterations=40))
+    for residual, root in zip(residuals, u):
+        assert residual(root - 1e-9) > 0 > residual(root + 1e-9)
+
+
+def test_guarded_iteration_gives_the_thresholds_of_the_secant_steps():
+    """Where the iteration without guard converges, as in test_solve_threshold_moment, the guarded steps find the
+    same thresholds; undefined, zero and infinite values at the start stay."""
+    base = np.array([np.nan, np.inf, 0.0, 1e6, 1e9, 1e12, 1e15])
+
+    def moment_at_corner(fc):
+        fr = np.minimum(40.0, fc)
+        return base * np.exp(fr / 40.0) / fr * (1.0 + (fr / fc)**2)
+
+    def corner_of_moment(m0):
+        return calculate_corner_frequency(m0, 2000.0, STRESS_DROP, "S")
+
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True)
+    np.testing.assert_allclose(m0, solve_threshold_moment(moment_at_corner, corner_of_moment), rtol=1e-11)
+
+
+def test_guarded_iteration_with_undefined_thresholds():
+    """The threshold is at ln M0 = t. Receiver 1 records no event above t - 2 and gets no threshold. The steps of
+    receiver 2 cross a band below t where the threshold is undefined, with the plain step. Receiver 3 reaches such a
+    band from an event that it records, and the band bounds its threshold from below. The other receivers get their
+    thresholds too."""
+    t = 40.0
+    moment_at_corner, corner_of_moment, points = _receivers(
+        lambda u: -1.9 * (u - t),
+        lambda u: np.nan if u > t - 2.0 else t - u,
+        lambda u: np.nan if t - 22.0 < u < t - 21.4 else 1.0 if u < t - 1.0 else t - u,
+        lambda u: t + 1.0 - u if u < t - 10.0 else np.nan if u < t - 2.0 else -3.5 * (u - t))
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True)
+    assert np.isnan(m0[1])
+    np.testing.assert_allclose(np.log(m0[[0, 2, 3]]), t, rtol=0, atol=1e-11)
+    u = np.array(points)
+    assert np.any((u[:, 2] > t - 22.0) & (u[:, 2] < t - 21.4)) and np.any((u[:, 3] > t - 10.0) & (u[:, 3] < t - 2.0))
+
+
+def test_guarded_iteration_ends_at_the_rounding_of_steep_residuals():
+    """The residual falls with the slope -650 or -5000, and the root lies between two floating-point numbers, where
+    the residual is still larger than the tolerance: the iteration ends where its step is below the tolerance."""
+    root = 40.844
+    moment_at_corner, corner_of_moment, points = _receivers(
+        *[lambda u, s=slope: np.clip(s * (u - root) + 1.5e-11, -60.0, 60.0) for slope in (-650.0, -5000.0)])
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True)
+    np.testing.assert_allclose(np.log(m0), root, rtol=0, atol=1e-12)
+    assert len(points) <= 30
+
+
+def test_guarded_steps_stay_finite():
+    """Far below the threshold, the residual is nearly constant, and the secant step would go beyond the largest
+    number: no step goes beyond Mw 12. A receiver that does not record this event has no threshold."""
+    moment_at_corner, corner_of_moment, points = _receivers(lambda u: -3.0 * np.tanh(2.0 / 3.0 * (u - 40.844)),
+                                                            lambda u: 2.0)
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, strict=True)
+    np.testing.assert_allclose(np.log(m0[0]), 40.844, rtol=0, atol=1e-11)
+    assert np.isnan(m0[1])
+    assert np.all(np.isfinite(points)) and np.max(points) <= np.log(calculate_seismic_moment(12.0)) + 1e-9
+
+
+def test_guarded_iteration_that_does_not_converge():
+    """After the largest number of steps, a receiver gets the smallest seismic moment of the steps that it records,
+    here that of the start, or none if it records none of them. With ``strict``, this is an error."""
+    moment_at_corner, corner_of_moment, _ = _receivers(lambda u: -4.5 * (u - 18.4), lambda u: 0.5, lambda u: 29.2 - u)
+    start = moment_at_corner(100.0)
+    m0 = solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, max_iterations=2)
+    assert m0[0] == start[0] and np.log(m0[0]) > 18.4
+    assert np.isnan(m0[1])
+    np.testing.assert_allclose(np.log(m0[2]), 29.2, rtol=0, atol=1e-11)
+    with pytest.raises(RuntimeError, match="converge"):
+        solve_threshold_moment(moment_at_corner, corner_of_moment, guard=True, max_iterations=2, strict=True)
+
+
+@pytest.mark.parametrize("strict_nan_check", [False, True])
+def test_only_the_plane_wave_factor_guards_the_iteration(strict_nan_check, monkeypatch):
+    """The constant factor does not depend on the corner frequency, so its iteration needs no guard."""
+    options = []
+    original = homo.solve_threshold_moment
+
+    def recorded(*args, **kwargs):
+        options.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(homo, "solve_threshold_moment", recorded)
+    for fs_factor, fs_mode, guard in (("constant", "auto", False), ("plane_wave", "auto", True),
+                                      ("plane_wave", "off", False)):
+        homo.mag_sensitivity_grid(**_station_kwargs("P", fs_factor=fs_factor, fs_mode=fs_mode,
+                                                    strict_nan_check=strict_nan_check))
+        assert options.pop() == dict(guard=guard, strict=strict_nan_check) and not options
 
 
 @pytest.mark.parametrize("receivers", ["stations", "cable"])

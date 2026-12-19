@@ -89,6 +89,7 @@ def get_mag_sensitivity_local(grid_coords: np.ndarray,
                                                     fs_mode=params.fs_mode,
                                                     fs_level=params.fs_level,
                                                     fs_deviation=params.fs_deviation,
+                                                    fs_factor=params.fs_factor,
                                                     return_stations=True,
                                                     strict_nan_check=strict_nan_check)
     

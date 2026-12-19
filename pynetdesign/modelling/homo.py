@@ -31,7 +31,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                          strict_nan_check: bool = False,
                          amps_type: str = None,
                          stress_drop: float = None,
-                         detection_phases: str = None):
+                         detection_phases: str = None,
+                         fs_factor: str = 'constant'):
 
     r"""
     Computes magnitude sensitivity - the minimum moment magnitude (Mw) of a microseismic event
@@ -126,6 +127,12 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         With 'P or S', the event must be detected with at least one of the phases;
         see :func:`~pynetdesign.modelling.utils.normalize_detection_phases` and Section
         :ref:`network_detectability` of the methodology. Not used if return_stations = True.
+    fs_factor : :obj:`str`, optional, default: 'constant'
+        Free-surface factor, can be 'constant' or 'plane_wave'. With 'constant', a
+        receiver at the free surface records twice the incident wave. With
+        'plane_wave', every receiver gets the factor of a plane wave with the pulse of
+        the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
+        used; see Section :ref:`free_surface_boundary_condition` of the methodology.
 
     Returns
     -------
@@ -219,6 +226,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         raise ValueError("Free surface level deviation must be non-negative")
     if fs_mode not in ('auto', 'on', 'off'):
         raise ValueError("Free surface mode must be 'auto', 'on' or 'off'")
+    fs_factor = normalize_fs_factor(fs_factor)
 
     # Retrieve medium parameters
     density = velocity_df.at[0,'Rho']
@@ -257,14 +265,23 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         if np.any(distances == 0):
             raise ValueError("Zero distance: source and receiver must have different coordinates")
 
-    # Calculate free surface correction coefficients, applied per station
-    fs_coef_p, fs_coef_s = compute_free_surface_coefficients(station_coords=station_coords,
-                                                             grid_coords=grid_coords,
-                                                             station_coords_on_surface=station_coords_on_surface,
-                                                             fs_mode=fs_mode,
-                                                             fs_level=fs_level,
-                                                             fs_deviation=fs_deviation,
-                                                             geometry_df=geometry_df)
+    # Free surface correction coefficients of each phase, applied per station. The
+    # plane-wave factor also depends on the corner frequency
+    fs_coef = compute_free_surface_coefficients(station_coords=station_coords,
+                                                grid_coords=grid_coords,
+                                                station_coords_on_surface=station_coords_on_surface,
+                                                fs_mode=fs_mode,
+                                                fs_level=fs_level,
+                                                fs_deviation=fs_deviation,
+                                                geometry_df=geometry_df,
+                                                fs_factor=fs_factor,
+                                                phases=phases,
+                                                v_p=v_p,
+                                                v_s=v_s,
+                                                t_star={phase: distances / (v_p * Q_p if phase == 'P' else v_s * Q_s)
+                                                        for phase in phases},
+                                                amps_type=amps_type,
+                                                return_function=True)
 
     # Gauge length of every DAS channel, NaN for the stations
     gauge_lengths = das_gauge_lengths(geometry_df, len(station_coords))
@@ -290,7 +307,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         directionality = {phase: np.ones_like(distances) for phase in phases}
 
     # Helper function to calculate Mw_min for a given phase
-    def calculate_Mw_min(f, fcorner, v, Q, phase, min_amps, fs_coef):
+    def calculate_Mw_min(f, fcorner, v, Q, phase, min_amps):
         def moment_at_corner(fcorner):
             return calculate_M0(density=density,
                                 v=v,
@@ -300,7 +317,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                                                       rad_pattern_s=rad_pattern_s,
                                                                       rad_patterns=rad_patterns),
                                 r=distances,
-                                amps = min_amps * directionality[phase] / fs_coef,
+                                amps = min_amps * directionality[phase] / fs_coef(phase, fcorner),
                                 f=f,
                                 fcorner=fcorner,
                                 amps_type=amps_type,
@@ -311,7 +328,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
             return calculate_Mw(moment_at_corner(fcorner))
         # The corner frequency of the event at the threshold follows the threshold itself
         return calculate_Mw(solve_threshold_moment(
-            moment_at_corner, lambda m0: calculate_corner_frequency(m0, v_s, stress_drop, phase)))
+            moment_at_corner, lambda m0: calculate_corner_frequency(m0, v_s, stress_drop, phase),
+            guard=fs_factor == 'plane_wave' and fs_mode != 'off', strict=strict_nan_check))
 
     # Preallocate array for Mw_min calculations
     # Shape: (2, n_grid_points, n_stations) where index 0 is for P waves, 1 for S waves
@@ -324,8 +342,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                               v=v_p,
                                               Q=Q_p,
                                               phase='P',
-                                              min_amps=min_amps_p,
-                                              fs_coef=fs_coef_p)
+                                              min_amps=min_amps_p)
 
     # Calculate Mw_min for S waves if applicable. For the composite S mode the
     # more detectable of the SV and SH branches is kept, i.e. the smaller magnitude.
@@ -335,8 +352,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                  v=v_s,
                                  Q=Q_s,
                                  phase=phase,
-                                 min_amps=min_amps_s,
-                                 fs_coef=fs_coef_s)
+                                 min_amps=min_amps_s)
                 for phase in s_phases]
         Mw_min_stations[1] = mw_s[0] if len(mw_s) == 1 else np.fmin(mw_s[0], mw_s[1])
 

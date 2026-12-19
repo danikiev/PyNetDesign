@@ -27,8 +27,9 @@ The modelling API also provides synthetic geometry generators for borehole, surf
 dark-fibre layouts, so that trial networks can be built from code rather than from
 hand-written tables.
 
-The core algorithms are vectorized with `NumPy <https://numpy.org/>`_, input and output
-rely on `Pandas <https://pandas.pydata.org/>`_, and visualization is based on
+The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compiled with
+`Numba <https://numba.pydata.org/>`_, input and output rely on
+`Pandas <https://pandas.pydata.org/>`_, and visualization is based on
 `Matplotlib <https://matplotlib.org/>`_ with perceptually uniform colour maps from
 `cmcrameri <https://pypi.org/project/cmcrameri/>`_.
 

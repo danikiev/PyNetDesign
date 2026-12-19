@@ -1,6 +1,7 @@
 import numpy as np
 
-from pynetdesign.modelling.utils import check_stress_drop, normalize_detection_phases, normalize_gd_mode
+from pynetdesign.modelling.utils import (check_stress_drop, normalize_detection_phases, normalize_fs_factor,
+                                         normalize_gd_mode)
 
 # Detection modes for the free surface correction
 VALID_FS_MODES = ('auto', 'on', 'off')
@@ -71,6 +72,13 @@ class DetectionParameters:
         (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) or else with
         ``min_stations_p`` and ``min_stations_s``. Without a combined geometry, the three
         modes give the same result.
+    fs_factor : :obj:`str`, optional, default: ``'constant'``
+        Free-surface factor, ``'constant'`` or ``'plane_wave'`` (Section
+        :ref:`free_surface_boundary_condition` of the methodology). With ``'constant'``,
+        a receiver at the free surface records twice the incident wave. With
+        ``'plane_wave'``, every receiver gets the factor of a plane wave with the pulse of
+        the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
+        used.
 
     Notes
     -----
@@ -95,7 +103,8 @@ class DetectionParameters:
                  free_surface: bool=None,
                  stress_drop: float=None,
                  detection_phases: str=None,
-                 gd_mode: str='single'):
+                 gd_mode: str='single',
+                 fs_factor: str='constant'):
 
         self.min_SNR_p = min_SNR_p
         self.min_SNR_s = min_SNR_s
@@ -112,6 +121,7 @@ class DetectionParameters:
         self.stress_drop = stress_drop
         self.detection_phases = detection_phases
         self.gd_mode = gd_mode
+        self.fs_factor = fs_factor
 
     def validate(self):
 
@@ -186,3 +196,5 @@ class DetectionParameters:
 
         # Geometries of a combined geometry that must detect the event
         self.gd_mode = normalize_gd_mode(self.gd_mode)
+
+        self.fs_factor = normalize_fs_factor(self.fs_factor)

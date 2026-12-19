@@ -27,37 +27,45 @@ def mixed_geometry():
     ])
 
 
+def p_and_s_coefficients(**kwargs):
+    """Free surface coefficients of P and S waves; SV and SH have the same."""
+    fs_coef = compute_free_surface_coefficients(**kwargs)
+    assert list(fs_coef) == ['P', 'SV', 'SH']
+    np.testing.assert_array_equal(fs_coef['SV'], fs_coef['SH'])
+    return fs_coef['P'], fs_coef['SV']
+
+
 class TestModes:
     def test_auto_gates_on_depth(self):
-        fs_p, fs_s = compute_free_surface_coefficients(
+        fs_p, fs_s = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID, fs_mode='auto')
         assert fs_p.shape == (len(GRID), 4)
         np.testing.assert_allclose(fs_p[0], [2.0, 2.0, 1.0, 1.0])
         np.testing.assert_allclose(fs_p, fs_s)
 
     def test_off_disables_everything(self):
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID, fs_mode='off')
         assert np.all(fs_p == 1.0)
 
     def test_on_ignores_supplied_weights(self):
         """'on' re-derives the indicator from depth rather than trusting weights."""
         weights = np.zeros(4)
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID,
             station_coords_on_surface=weights, fs_mode='on')
         np.testing.assert_allclose(fs_p[0], [2.0, 2.0, 1.0, 1.0])
 
     def test_auto_honours_supplied_weights(self):
         weights = np.array([0.0, 1.0, 1.0, 0.0])
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID,
             station_coords_on_surface=weights, fs_mode='auto')
         np.testing.assert_allclose(fs_p[0], [1.0, 2.0, 2.0, 1.0])
 
     def test_fractional_weights_blend(self):
         weights = np.array([0.5, 0.25, 0.0, 1.0])
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID,
             station_coords_on_surface=weights, fs_mode='auto')
         np.testing.assert_allclose(fs_p[0], [1.5, 1.25, 1.0, 2.0])
@@ -73,15 +81,15 @@ class TestLevelAndDeviation:
         """fs_level is measured upwards, Z downwards, so a level of 100 m puts the
         surface at Z = -100 m."""
         stations = np.array([[0.0, 0.0, -100.0], [0.0, 0.0, 0.0]])
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=stations, grid_coords=GRID, fs_mode='auto', fs_level=100.0)
         np.testing.assert_allclose(fs_p[0], [2.0, 1.0])
 
     def test_deviation_widens_the_band(self):
         stations = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 5.0], [0.0, 0.0, 50.0]])
-        tight, _ = compute_free_surface_coefficients(
+        tight, _ = p_and_s_coefficients(
             station_coords=stations, grid_coords=GRID, fs_mode='auto', fs_deviation=1.0)
-        loose, _ = compute_free_surface_coefficients(
+        loose, _ = p_and_s_coefficients(
             station_coords=stations, grid_coords=GRID, fs_mode='auto', fs_deviation=10.0)
         np.testing.assert_allclose(tight[0], [2.0, 1.0, 1.0])
         np.testing.assert_allclose(loose[0], [2.0, 2.0, 1.0])
@@ -121,7 +129,7 @@ class TestMagnitudeEffect:
         assert expected == pytest.approx(0.200686, abs=1e-6)
 
     def test_single_station_input_is_accepted(self):
-        fs_p, _ = compute_free_surface_coefficients(
+        fs_p, _ = p_and_s_coefficients(
             station_coords=np.array([0.0, 0.0, 0.0]),
             grid_coords=np.array([100.0, 0.0, 50.0]), fs_mode='auto')
         assert fs_p.shape == (1, 1)
@@ -160,7 +168,7 @@ def dipping_cable(dip_deg, spacing=2.0, length=100.0):
 
 def coefficients(geometry_df, **kwargs):
     """Free surface coefficients of the receivers of a geometry at one grid point."""
-    fs_p, fs_s = compute_free_surface_coefficients(
+    fs_p, fs_s = p_and_s_coefficients(
         station_coords=geometry_df[['X', 'Y', 'Z']].to_numpy(), grid_coords=GRID,
         geometry_df=geometry_df, **kwargs)
     np.testing.assert_array_equal(fs_p, fs_s)
@@ -209,7 +217,7 @@ class TestDasGaugeRule:
     @pytest.mark.parametrize("fs_mode", ['auto', 'on', 'off'])
     def test_stations_unchanged(self, fs_mode):
         with_geometry = coefficients(station_table(mixed_geometry()), fs_mode=fs_mode)
-        without, _ = compute_free_surface_coefficients(
+        without, _ = p_and_s_coefficients(
             station_coords=mixed_geometry(), grid_coords=GRID, fs_mode=fs_mode)
         np.testing.assert_array_equal(with_geometry, without[0])
 

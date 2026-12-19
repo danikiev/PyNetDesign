@@ -29,6 +29,7 @@ The runtime dependencies are declared in `pyproject.toml`:
 - [`pandas`](https://pandas.pydata.org/)
 - [`matplotlib`](https://matplotlib.org/)
 - [`cmcrameri`](https://pypi.org/project/cmcrameri/)
+- [`numba`](https://numba.pydata.org/)
 
 Two optional groups are available: `dev` adds `pytest` and a Jupyter stack, and `docs` adds the Sphinx toolchain.
 
