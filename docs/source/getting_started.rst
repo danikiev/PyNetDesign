@@ -45,7 +45,8 @@ The runtime dependencies are declared in ``pyproject.toml`` and installed by ``p
      - compiled core of the plane-wave free-surface factor (option ``fs_factor``)
 
 Two optional groups are available: ``dev`` adds ``pytest`` and an interactive Jupyter
-stack, and ``docs`` adds the Sphinx toolchain used to build this documentation.
+stack, and ``docs`` adds the Sphinx toolchain used to build this documentation, which
+needs Python 3.12 or newer.
 
 The author is grateful to the developers of these packages.
 

@@ -264,23 +264,23 @@ for wave_mode in ['P','S','PS']:
     _ = pndvis.sensitivity.plot_sensitivity_slice(sens_data=X_slice_mag_sens_comb, yi=gy, zi=gz, 
                                                   plot_title=f"Magnitude sensitivity for combined geometry at X={slice_X} m: YZ view, {wave_mode}",
                                                   clb_title="$M_w$",                                                             
-                                                  geometry_df=combined_geometry_df.recover(geometry),
-                                                  plot_names = True if 'Name' in combined_geometry_df.recover(geometry).columns else False,
-                                                  station_marker_size = 100 if 'gauge_length' not in combined_geometry_df.recover(geometry).attrs else 10)
+                                                  geometry_df=combined_geometry_df,
+                                                  plot_names = False,
+                                                  station_marker_size = 25)
         
     _ = pndvis.sensitivity.plot_sensitivity_slice(sens_data=Y_slice_mag_sens_comb, xi=gx, zi=gz, 
                                                   plot_title=f"Magnitude sensitivity for combined geometry at Y= {slice_Y} m: XZ view, {wave_mode}",
                                                   clb_title="$M_w$",                                                             
-                                                  geometry_df=combined_geometry_df.recover(geometry),
-                                                  plot_names = True if 'Name' in combined_geometry_df.recover(geometry).columns else False,
-                                                  station_marker_size = 100 if 'gauge_length' not in combined_geometry_df.recover(geometry).attrs else 10)
+                                                  geometry_df=combined_geometry_df,
+                                                  plot_names = False,
+                                                  station_marker_size = 25)
         
     _ = pndvis.sensitivity.plot_sensitivity_slice(sens_data=Z_slice_mag_sens_comb, xi=gx, yi=gy,
                                                   plot_title=f"Magnitude sensitivity for combined geometry at depth {slice_Z} m: Map view, {wave_mode}",
                                                   clb_title="$M_w$",                                                             
-                                                  geometry_df=combined_geometry_df.recover(geometry),
-                                                  plot_names = True if 'Name' in combined_geometry_df.recover(geometry).columns else False,
-                                                  station_marker_size = 100 if 'gauge_length' not in combined_geometry_df.recover(geometry).attrs else 10)
+                                                  geometry_df=combined_geometry_df,
+                                                  plot_names = False,
+                                                  station_marker_size = 25)
     
 end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")    

@@ -14,7 +14,7 @@ The examples cover fourteen test cases in a homogeneous velocity model:
 1. Simple station geometry with 3 surface stations in the form of a triangle, from :cite:t:`Hallo2012`
 2. Simple station geometry with 4 surface stations in the form of a triangle with 1 station in the center
 3. Simple DAS geometry with 1 vertical borehole
-4. Combined geometry with 4 surface stations and DAS in a vertical borehole
+4. Combined geometry with 3 surface stations in the form of a triangle and 2 DAS cables in vertical boreholes
 5. Geometry with a DAS cable in an inclined borehole
 6. Geometry with a DAS cable in a twice inclined borehole
 7. A 1-km-long DAS cable in a vertical borehole with 1 m channel spacing and constant noise, the homogeneous benchmark of a downhole DAS monitoring study

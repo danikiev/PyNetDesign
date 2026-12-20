@@ -31,7 +31,7 @@ The runtime dependencies are declared in `pyproject.toml`:
 - [`cmcrameri`](https://pypi.org/project/cmcrameri/)
 - [`numba`](https://numba.pydata.org/)
 
-Two optional groups are available: `dev` adds `pytest` and a Jupyter stack, and `docs` adds the Sphinx toolchain.
+Two optional groups are available: `dev` adds `pytest` and a Jupyter stack, and `docs` adds the Sphinx toolchain, which needs Python 3.12 or newer.
 
 The author is incredibly grateful to the developers of these and other packages used by PyNetDesign.
 

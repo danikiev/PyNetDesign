@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compute_free_surface_coefficients` returns a dictionary with the coefficients of the P, SV and SH waves instead of a pair of arrays for P and S (#20)
 - `pyproject.toml` declares `requires-python = ">=3.10"` without the upper limit `<3.13`, so PyNetDesign also installs on Python 3.13, 3.14 and 3.15, and the tests run on Python 3.10 to 3.15
 - examples 2 to 6 and 8 to 10 use the peak frequency of each arrival instead of the fixed frequency of 10 Hz, as examples 1 and 7 already did, so that they can also run with `stress_drop` (#17). Their detectable magnitudes change by -0.47 to +0.26: the peak frequency is above 10 Hz close to the receivers and below it far from them
+- the `docs` extra requires Sphinx 9.1.1 or newer, and with it Python 3.12 or newer. This version builds the tables of the PDF with the June 2026 LaTeX release ([sphinx-doc/sphinx#14465](https://github.com/sphinx-doc/sphinx/issues/14465)), so `conf.py` no longer contains a workaround
+- the formulas on the documentation pages no longer get the speech data that MathJax 4 prepares for each of them by default, so the methodology page with its 350 formulas is ready after about 2 s instead of 10 s. Screen readers get the formulas as hidden MathML
+- the reference list at the end of the PDF documentation is titled References, as on the web pages
 
 ### Removed
 
@@ -38,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plot_sensitivity_slice` with `plt_style='contourf'` and `clb_range` fills the cells outside the range with the end colours of the colour map, as `imshow` does, and with `clb_range` the colorbar of both plot styles shows a triangle at each end (#15). `contourf` left these cells unfilled, so they showed the background of the axes: white, which is the colour of the highest magnitudes in `cmc.bilbao`, also below the range, or gray, the colour of the cells without a magnitude, if the map had such cells
 - `mag_sensitivity_grid` raises a `ValueError` for a combined geometry, and `get_phase_station_directionality` and `geometry_requires_receiver_projection` take each geometry of a combined geometry on its own (#16). A combined geometry has no noise type and no gauge length of its own, so `mag_sensitivity_grid` gave its DAS channels the coefficient 1 of a three-component station instead of the projection onto their fibre, and a gauge response from records of the particle velocity also for strain data. With the peak frequency, it stopped with an unclear error. `get_mag_sensitivity`, which computes each geometry on its own, and the examples were not affected
 - the gauge response of a DAS channel is correct also close to the event, where the wave takes longer than 30 `t*` to travel along the gauge (#21). `das_record_response` kept the value at the edge of its table there, which is too small for strain data, so the detectable magnitude next to a DAS cable was too high: for P on the cable of example 3 and a stress drop of 1 MPa by 0.23, and by 0.63 with `Qp` = 300. It now takes the value for the same product of corner frequency and travel time along the gauge. In the maps of the examples, only a few cells next to the cable change by more than 0.005, and by 0.04 at most
+- the maps of the combined geometry in example 4 show the whole network instead of only its second DAS cable. The magnitudes were correct
 
 ## [v1.1.0] - 2026-10-12
 

@@ -101,6 +101,14 @@ suppress_warnings = [
     "design.fa-build",
 ]
 
+# -- Formulas ----------------------------------------------------------------
+
+# MathJax 4 prepares speech data for every formula by default, which takes most of the
+# loading time of a page with many formulas. Screen readers get hidden MathML instead
+mathjax4_config = {
+    "options": {"menuOptions": {"settings": {"enrich": False, "assistiveMml": True}}}
+}
+
 # -- Example gallery ---------------------------------------------------------
 
 sphinx_gallery_conf = {
@@ -205,20 +213,11 @@ latex_elements = {
     # The PDF is read on screen, so a chapter starts on the next page instead of the
     # next right-hand one, which could leave a blank page before it
     "extraclassoptions": "openany",
-    # Sphinx 9.1.0 tables in the default 'colorrows' style stop the PDF build with
-    # "TeX capacity exceeded" since the June 2026 LaTeX release: with array v2.7,
-    # colortbl no longer keeps its own \everycr, which the Sphinx row colouring relies
-    # on (sphinx-doc/sphinx#14465). Where array v2.7 is installed, load the earlier
-    # array and longtable releases before sphinx.sty, as Sphinx 9.1.1 does itself.
-    "passoptionstopackages": r"""
-\IfFileExists{array-2024-06-01.sty}{%
-  \RequirePackage{array}[=v2.6]%
-  \RequirePackage{longtable}[=v4.13]%
-}{}
-""",
     "preamble": r"""
 \usepackage{csquotes}
 \usepackage[titles]{tocloft}
+% The reference list at the end of the PDF has the title of the lists of the HTML pages
+\addto\captionsenglish{\renewcommand{\bibname}{References}}
 \usepackage{qrcode}
 \AtEndDocument{%
 \clearpage
