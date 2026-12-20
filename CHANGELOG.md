@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `plot_sensitivity_slice` with an explicit `clb_range` fills out-of-range contours with the end colours of the colour map. Both plot styles mark the limits with colour bar extensions and show missing magnitudes in gray (#15)
 - `plot_sensitivity_slice` with `plt_style='imshow'` now centres each pixel on its grid node (#9). The image extent ran from the first to the last node, so the pixels were narrower than the node spacing and the outer ones sat up to half a step inside their nodes, out of line with the contours and the stations. Descending coordinate vectors were also drawn reversed. The new `get_imshow_extent` places the extent half a step beyond the first and last nodes, and the axis limits stay at the grid limits
 - `plot_sensitivity_slice` with `plt_style='imshow'` now applies `clb_range` to the image and its colorbar (#10). The range was assigned to `ax.set_clim`, which `Axes` does not have, so the assignment only created an attribute, and `imshow` received no `vmin` or `vmax`. The colour scale therefore always followed the data
 - `combine_geometry`, `read_geometry` and `read_velocity` no longer pass `inplace=True` to `DataFrame.set_index` and `DataFrame.rename`. pandas 3.1 deprecates the keyword, and pandas 4 removes it, which would make these functions fail

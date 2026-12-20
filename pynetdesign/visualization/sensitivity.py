@@ -44,7 +44,9 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     clb_title : :obj:`str`, optional
         Colorbar title (default: '$M_w$')
     clb_range : :obj:`tuple`, optional
-        Colorbar range (default: automatic)
+        Colorbar range (default: automatic). With an explicit range, magnitudes
+        outside it use the end colours of the colormap, the colorbar extends
+        at both ends and cells without a magnitude (NaN) are gray.
     dcolormap : :obj:`str` or :obj:`matplotlib.colors.Colormap`, default: 'cmc.batlow'
         Data colormap to use for the plot
     plt_style : :obj:`str`, {'contourf','imshow'}, optional, default: 'contourf'
@@ -154,6 +156,7 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
 
     # Check and set colorbar range
     vmin = vmax = None
+    extensions = {}
     if clb_range is not None:
         # Check if clb_range is a tuple with two values
         if (not isinstance(clb_range, tuple) or 
@@ -163,12 +166,16 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
         else:            
             vmin, vmax = clb_range
             levels = np.linspace(vmin, vmax, plt_levels)
+            extensions = {'extend': 'both'}
+            if np.isnan(pdata).any():
+                cmap = cmap.with_extremes(bad='gray')
+                ax.set_facecolor('gray')
     else:
         levels = plt_levels
            
     # Plot the sensitivity data as a heatmap in desired style    
     if plt_style == "contourf":
-        im = ax.contourf(ci1,ci2,pdata, levels, cmap=cmap, extent=extent)
+        im = ax.contourf(ci1,ci2,pdata, levels, cmap=cmap, extent=extent, **extensions)
     elif plt_style == "imshow":
         im = ax.imshow(pdata,
                        origin='lower',
@@ -196,7 +203,7 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     # of ax and the padding between cax and ax will be fixed at 0.2 inch.
     cax = divider.append_axes("right", size="5%", pad=0.2)
     # Create colorbar on the new axes
-    cbar = plt.colorbar(im, cax=cax, location='right')
+    cbar = plt.colorbar(im, cax=cax, location='right', **extensions)
 
     # Colorbar title
     cbar.set_label(clb_title)  
