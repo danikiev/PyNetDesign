@@ -1,6 +1,6 @@
 r"""
-12.1 Magnitude sensitivity for homogeneous model: test case 12
-==============================================================
+12.1 Detection by the P or the S wave
+=====================================
 This is an example of computing magnitude sensitivity with the detection by the
 P or the S wave (option ``detection_phases``).
 

@@ -1,6 +1,6 @@
 r"""
-13.1 Magnitude sensitivity for homogeneous model: test case 13
-==============================================================
+13.1 Detection by any or by every geometry of a network
+=======================================================
 This is an example of computing magnitude sensitivity for a combined geometry with the
 detection by any or by every geometry (option ``gd_mode``), each geometry with its own
 number of receivers.

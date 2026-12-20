@@ -1,6 +1,6 @@
 r"""
-06.1 Magnitude sensitivity for homogeneous model: test case 6
-=============================================================
+06.1 DAS cable in a borehole with two inclined sections
+=======================================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
 
 Test case 6:

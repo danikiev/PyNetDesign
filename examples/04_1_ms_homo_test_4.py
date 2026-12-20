@@ -1,6 +1,6 @@
 r"""
-04.1 Magnitude sensitivity for homogeneous model: test case 4
-=============================================================
+04.1 Surface stations combined with two DAS cables
+==================================================
 This is an example of computing magnitude sensitivity for a homogeneous model. 
 
 Test case 4: 
@@ -152,7 +152,7 @@ v_s = velocity_df.at[0,'Vp']/velocity_df.at[0,'VpVsRatio']
 Q_s = velocity_df.at[0,'Qs']
 print("density, v_p, Q_p, v_s, Q_s:",density,v_p,Q_p,v_s,Q_s)
 
-# Specify source paramerers
+# Specify source parameters
 frequency = None # Automatic peak frequency computation
 
 # Minimum S/N for detection on individual channel

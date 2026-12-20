@@ -1,6 +1,6 @@
 r"""
-02.1 Magnitude sensitivity for homogeneous model: test case 2
-=============================================================
+02.1 Four surface stations, one in the center
+=============================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
  
 Test case 2: 

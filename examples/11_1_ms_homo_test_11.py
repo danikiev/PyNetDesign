@@ -1,6 +1,6 @@
 r"""
-11.1 Magnitude sensitivity for homogeneous model: test case 11
-==============================================================
+11.1 Corner frequency from the magnitude
+========================================
 This is an example of computing magnitude sensitivity with the corner frequency
 from the magnitude of the event (option ``stress_drop``).
 

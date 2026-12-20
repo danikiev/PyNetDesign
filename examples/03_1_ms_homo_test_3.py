@@ -1,6 +1,6 @@
 r"""
-03.1 Magnitude sensitivity for homogeneous model: test case 3
-=============================================================
+03.1 DAS cable in a vertical borehole, with and without directionality
+======================================================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
  
 Test case 3: 
@@ -144,7 +144,7 @@ print(f"Computation time: {end_time - start_time} seconds")
 # ---------------------------------------------------------------
 
 
-# Compute magnnitude sensitivity for the planes for P 
+# Compute magnitude sensitivity for the planes for P 
 print("Computing magnitude sensitivity on planes for P wave...")
 start_time = time()
 X_slice_mag_sens_stations_p = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points, 
@@ -172,7 +172,7 @@ end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
 
-# Compute magnnitude sensitivity for the planes for S 
+# Compute magnitude sensitivity for the planes for S 
 print("Computing magnitude sensitivity on planes for S wave...")
 start_time = time()
 X_slice_mag_sens_stations_s = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points, 
@@ -199,7 +199,7 @@ Z_slice_mag_sens_stations_s = pndmod.homo.mag_sensitivity_grid(grid_coords=Z_pla
 end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
-# Compute magnnitude sensitivity for the planes for P and S
+# Compute magnitude sensitivity for the planes for P and S
 print("Computing magnitude sensitivity on planes for P and S waves...")
 start_time = time()
 X_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points,
@@ -337,7 +337,7 @@ _ = pndvis.sensitivity.plot_sensitivity_slice(sens_data=Z_slice_mag_sens_station
 # Compute magnitude sensitivity with directionality correction
 # ------------------------------------------------------------
 
-# Compute magnnitude sensitivity for the planes for P 
+# Compute magnitude sensitivity for the planes for P 
 print("Computing magnitude sensitivity on planes with correction for station directionality for P wave...")
 start_time = time()
 X_slice_mag_sens_stations_st_dir_p = pndmod.core.get_mag_sensitivity(grid_coords=X_plane_points, 
@@ -359,7 +359,7 @@ end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
 
-# Compute magnnitude sensitivity for the planes for S 
+# Compute magnitude sensitivity for the planes for S 
 print("Computing magnitude sensitivity on planes with correction for station directionality for S wave...")
 start_time = time()
 X_slice_mag_sens_stations_st_dir_s = pndmod.core.get_mag_sensitivity(grid_coords=X_plane_points, 
@@ -380,7 +380,7 @@ Z_slice_mag_sens_stations_st_dir_s = pndmod.core.get_mag_sensitivity(grid_coords
 end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
-# Compute magnnitude sensitivity for the planes for S 
+# Compute magnitude sensitivity for the planes for S 
 print("Computing magnitude sensitivity on planes with correction for station directionality for P and S waves...")
 start_time = time()
 X_slice_mag_sens_stations_st_dir_ps = pndmod.core.get_mag_sensitivity(grid_coords=X_plane_points, 

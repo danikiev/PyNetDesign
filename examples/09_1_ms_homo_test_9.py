@@ -1,6 +1,6 @@
 r"""
-09.1 Magnitude sensitivity for homogeneous model: test case 9
-=============================================================
+09.1 Surface station above a deep DAS cable, constant noise
+===========================================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
 
 Test case 9:

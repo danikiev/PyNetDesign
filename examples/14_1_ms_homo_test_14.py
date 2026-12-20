@@ -1,6 +1,6 @@
 r"""
-14.1 Magnitude sensitivity for homogeneous model: test case 14
-==============================================================
+14.1 Plane-wave free-surface factor
+===================================
 This is an example of computing magnitude sensitivity with the plane-wave free-surface
 factor (option ``fs_factor``).
 

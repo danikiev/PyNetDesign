@@ -1,6 +1,6 @@
 r"""
-07.1 Magnitude sensitivity for homogeneous model: 1-km DAS array benchmark
-==========================================================================
+07.1 Benchmark with a 1-km vertical DAS cable
+=============================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
 
 It reproduces the homogeneous benchmark of a downhole DAS monitoring study: a

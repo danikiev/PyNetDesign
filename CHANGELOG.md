@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - the `docs` extra requires Sphinx 9.1.1 or newer, and with it Python 3.12 or newer. This version builds the tables of the PDF with the June 2026 LaTeX release ([sphinx-doc/sphinx#14465](https://github.com/sphinx-doc/sphinx/issues/14465)), so `conf.py` no longer contains a workaround
 - the formulas on the documentation pages no longer get the speech data that MathJax 4 prepares for each of them by default, so the methodology page with its 350 formulas is ready after about 2 s instead of 10 s. Screen readers get the formulas as hidden MathML
 - the reference list at the end of the PDF documentation is titled References, as on the web pages
+- each example has a title that names its network or its option, for example "05.1 DAS cable in an inclined borehole", instead of the number of its test case
 
 ### Removed
 

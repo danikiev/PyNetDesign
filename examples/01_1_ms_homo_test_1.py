@@ -1,6 +1,6 @@
 r"""
-01.1 Magnitude sensitivity for homogeneous model: test case 1
-=============================================================
+01.1 Three surface stations in a triangle
+=========================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
  
 Test case 1 (from :cite:t:`Hallo2012`):
@@ -123,7 +123,7 @@ Z_plane_points, Z_plane_indices = pndmod.utils.get_slice_coordinates(grid_points
 # Compute and plot magnitude sensitivity for single stations
 # ----------------------------------------------------------
 
-# Get minumum detectable amplitudes
+# Get minimum detectable amplitudes
 min_amps_p, min_amps_s = pndmod.utils.retrieve_min_amps(geometry_df=geometry_df,                                                        
                                                         SNR_p=min_SNR_p,
                                                         SNR_s=min_SNR_s,

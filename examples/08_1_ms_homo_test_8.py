@@ -1,6 +1,6 @@
 r"""
-08.1 Magnitude sensitivity for homogeneous model: test case 8
-=============================================================
+08.1 Deep DAS cable, noise decreasing with depth
+================================================
 This is an example of computing magnitude sensitivity for a homogeneous model.
 
 Test case 8:
