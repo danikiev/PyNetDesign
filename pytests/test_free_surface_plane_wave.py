@@ -212,6 +212,17 @@ class TestFactor:
                                                      500.0, [[0.0, 495.0], [0.0, 505.0]], [0.0, 0.6, 0.8])
                 np.testing.assert_array_equal(factors, 1.0)
 
+    @pytest.mark.parametrize("phase", ["SV", "SH"])
+    def test_one_where_the_ends_of_the_gauge_move_together(self, phase):
+        """A horizontal fiber at normal incidence records nothing of the incident wave: the difference between the two
+        ends of its gauge is only a rounding error."""
+        t_star = np.geomspace(1e-3, 0.05, 12)
+        for record in FS_RECORDS:
+            for depth in (0.0, 1.0, 5.0, 20.0):
+                factors = free_surface_pulse_factors(phase, "DAS", 0.0 * t_star, VP, VS, t_star, FC, depth,
+                                                     [[-4.0, depth], [4.0, depth]], [0.8, 0.6, 0.0], record=record)
+                np.testing.assert_array_equal(factors, 1.0)
+
     def test_means_over_slownesses(self):
         """A row of slownesses gives the ratio of the mean peaks, not the mean of the ratios."""
         p = slowness("SV", [40.0, 60.0])

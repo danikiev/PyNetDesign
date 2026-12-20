@@ -1735,8 +1735,11 @@ def free_surface_pulse_factors(phase: str,
                         column(0.0 if tangents is None else tangents, (3,)),
                         column(np.inf if s_minus_p is None else s_minus_p), FS_REFERENCE_FREQUENCY,
                         rows.reshape(n, 2).astype(np.int64), position - node, tables, peaks)
+    # Where the two ends of a gauge move together, only a rounding error of the pulse is left
+    # of the incident wave: the channel records nothing of it
+    largest = np.maximum.reduceat(np.abs(tables[0]), tables[1][:, 0])[rows.reshape(n, 2)[:, 0]]
     with np.errstate(divide='ignore', invalid='ignore'):
-        factors = np.where(peaks[:, 1] > 0.0, peaks[:, 0] / peaks[:, 1], 1.0)
+        factors = np.where(peaks[:, 1] > 1e-12 * largest, peaks[:, 0] / peaks[:, 1], 1.0)
     # The rounding error of waves that cancel, as P at grazing incidence at the surface
     factors[factors < 1e-12] = 0.0
     return factors
