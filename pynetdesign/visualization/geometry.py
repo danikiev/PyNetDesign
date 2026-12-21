@@ -175,14 +175,12 @@ def plot_stations_view(df: pd.DataFrame,
    
     # Add labels to the points
     if plot_names:
-        for i, name in enumerate(names):
-            name = name + " "  # to make a gap between the name and the marker
-            if view == 'xy':
-                ax.text(x[i], y[i], name, fontsize=12, ha='right', va='bottom', zorder=3)
-            elif view == 'xz':
-                ax.text(x[i], z[i], name, fontsize=12, ha='right', va='bottom', zorder=3)
-            else:  # view == 'yz'
-                ax.text(y[i], z[i], name, fontsize=12, ha='right', va='bottom', zorder=3)
+        c1 = y if view == 'yz' else x
+        c2 = y if view == 'xy' else z
+        for name, p1, p2 in zip(names, c1, c2):
+            if isinstance(name, str):
+                name = name + " "  # to make a gap between the name and the marker
+                ax.text(p1, p2, name, fontsize=12, ha='right', va='bottom', zorder=3)
 
     # Add grid
     ax.grid(True)

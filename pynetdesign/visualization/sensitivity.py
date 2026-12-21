@@ -57,7 +57,7 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     plt_contours : :obj:`bool`, optional, default: True
         Flag to plot contours
     plot_names : :obj:`bool`, optional, default: True
-        Flag to plot station names or not (True or False)
+        Flag to plot the names of the stations inside the map or not (True or False)
     station_marker_size : :obj:`int`, optional, default: 100
         Size of the station markers in the scatter plot
     use_warnings: :obj:`bool`, optional, default: True
@@ -246,10 +246,11 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
    
         # Add labels to the points with vertical alignment to bottom
         if plot_names:
-            for i, name in enumerate(names):
+            for name, c1, c2 in zip(names, cs1, cs2):
                 if isinstance(name, str):
                     name = name + " " # to make a gap between the name and the marker
-                    ax.text(cs1[i], cs2[i], name, fontsize=12, ha='right', va='bottom')
+                    # Unlike text, annotate draws nothing for a station outside the map
+                    ax.annotate(name, (c1, c2), fontsize=12, ha='right', va='bottom')
     
     plt.show()
 
