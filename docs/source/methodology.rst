@@ -504,6 +504,8 @@ It has these limits:
 
 - A ray that goes down to the receiver, from an event above it, has :math:`F = 1`.
   The wave that the surface reflects to this receiver leaves the event upward, and its amplitude depends on the mechanism of the event.
+- For an event shallower than about one S wavelength :math:`\beta T_d`, the largest S amplitude near the surface is that of the Rayleigh wave, which travels along the surface.
+  A plane wave does not include it, so the detectable magnitude of S is too high there.
 - A receiver above the free surface level is treated as a receiver on it, and ``fs_deviation`` is not used.
 - The computation takes longer than with the constant factor, mainly for S waves and with ``stress_drop``, where the pulse and the factor follow the corner frequency of the event (Section :ref:`corner_frequency`).
   Numba compiles it at its first use, which takes some seconds.
