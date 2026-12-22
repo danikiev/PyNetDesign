@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plot_stations_view` and `plot_sensitivity_slice` draw each station name at its station, whatever the order and the labels of the rows of the geometry (#23). They took the names in the order of the rows, but looked up the coordinates by the label of the row. The names were therefore at the wrong stations for a sorted geometry, and the plots stopped with a `KeyError` for a part of a geometry and, with pandas 3, for a combined geometry. Receivers without a name, such as DAS channels, now get none in both plots, and `plot_sensitivity_slice` no longer draws the names of stations outside the map, which could cover the title
 - a combined geometry of which only some geometries have a `Surface` column gets the magnitudes of all its receivers (#24). The receivers of the other geometries had an empty weight and no magnitude, so the magnitude of the network was missing or too high. They now follow their depths, as without the column
 - `DetectionParameters` accepts `None` for one of `min_stations_p` and `min_stations_s`, for example for a run with P waves only (#25). Every run stopped with a `TypeError`
+- `read_velocity` adds the S-wave velocity as the column `Vs`, as the documentation says (#26)
 
 ## [v1.1.0] - 2026-10-12
 

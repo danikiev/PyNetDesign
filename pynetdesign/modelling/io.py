@@ -839,6 +839,7 @@ def read_velocity(file_path: str):
         - 'Ep' for anisotropy parameter Ep (Thomsen epsilon parameter for VTI medium, P-SV waves)
         - 'Dt' for anisotropy parameter Dt (Thomsen delta parameter for VTI medium, P-SV waves)
         - 'Gm' for anisotropy parameter Gm (Thomsen gamma parameter for VTI medium, SH waves)
+        - 'Vs' for S-wave velocity, computed as Vp / VpVsRatio
 
         The DataFrame will also have the following attributes:
 
@@ -894,6 +895,9 @@ def read_velocity(file_path: str):
 
     # Rename columns as per the mapping
     df = df.rename(columns=column_mapping)
+
+    # Add the S-wave velocity
+    df['Vs'] = df['Vp'] / df['VpVsRatio']
 
     # Determine the model type: "homo" if there is only one depth, "layered" if more
     if df['Depth'].nunique() == 1:
