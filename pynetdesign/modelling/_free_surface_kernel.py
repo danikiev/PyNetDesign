@@ -20,6 +20,11 @@ PULSE_STEP = 1.0 / 64.0
 LEVEL_OFFSET = 0.25
 LEVEL_RATIO = 1.24
 LEVEL_LAST = 5.0
+# The two ends of a gauge share a level if their decays differ by at most this part of the
+# decay plus LEVEL_OFFSET
+CLOSE_DECAYS = 0.05
+# The records of the pulse, by the number of time derivatives of the displacement
+PULSE_RECORDS = ('displacement', 'velocity', 'acceleration')
 # A reflected wave is left out of the record if it arrives more than LATE T_d after the
 # incident wave or, beyond the critical angle, decays over more than EVANESCENT T_d
 # before it reaches the receiver
@@ -27,7 +32,8 @@ LATE = 3.0
 EVANESCENT = 4.0
 # Step of the samples of a record, in steps of the pulse. A window with more than
 # UNIFORM_SAMPLES of them gets at most COARSE_SAMPLES samples at 2^n of this step, and
-# this step only from ONSET_BEFORE before the onset of each wave to ONSET_AFTER after it
+# this step only from ONSET_BEFORE before the onset of each wave to ONSET_AFTER after it,
+# without the evanescent waves with a decay above ONSET_AFTER, which are smooth
 SAMPLE_STRIDE = 4
 UNIFORM_SAMPLES = 1024
 COARSE_SAMPLES = 256
@@ -71,7 +77,7 @@ def _pulse_levels(node: int, record: str, evanescent: bool):
     with np.errstate(divide='ignore', invalid='ignore'):
         spectrum = np.exp(-2j * f * np.log(-1j * f)) / (1.0 - 1j * f / x) ** 2
     spectrum[0] = 1.0
-    spectrum = (spectrum * (-1j * omega) ** ('displacement', 'velocity', 'acceleration').index(record)
+    spectrum = (spectrum * (-1j * omega) ** PULSE_RECORDS.index(record)
                 * np.exp(1j * omega * shift))
     n_levels = 1
     if evanescent:
@@ -101,7 +107,8 @@ def pulse_tables(nodes, records, evanescent):
     r"""
     Tables of the pulse (:func:`_pulse_levels`) of pairs of a node and a record, one row
     for each pair, for :func:`record_peaks`: the values of all rows, the properties of the
-    levels of each row, and the number of levels of each row.
+    levels of each row, the power with which its record falls long before the onset
+    (:func:`_add_tail`), and the number of levels of each row.
     """
     tables = [_pulse_levels(int(node), str(record), evanescent) for node, record in zip(nodes, records)]
     n_levels = np.array([len(table[1]) for table in tables])
@@ -113,7 +120,8 @@ def pulse_tables(nodes, records, evanescent):
             array[row, :len(level)] = level
         starts[row] += first
         first += values.size
-    return np.concatenate([table[0] for table in tables]), starts, counts, times, strides, n_levels
+    powers = np.array([1 + PULSE_RECORDS.index(record) for record in records])
+    return np.concatenate([table[0] for table in tables]), starts, counts, times, strides, powers, n_levels
 
 
 @njit(cache=True)
@@ -189,21 +197,32 @@ def _sample_groups(start, stop, onsets, first, stride, count):
 
 
 @njit(cache=True)
+def _level_samples(t, decay, row, level, tables, stride, low, high):
+    r"""The samples from ``low`` to ``high`` of a group that the level ``level`` of a table covers, for a wave with the
+    decay ``decay``, if the group starts at the time ``t`` after the arrival."""
+    _, _, counts, times, strides, _, _ = tables
+    size = strides[row, level]
+    spacing = 1 if level > 0 else max(1, int(0.5 * decay / PULSE_STEP))
+    m = int(np.floor((t - times[row, level]) / PULSE_STEP))
+    # The samples whose four values (see _add_level) are in the level
+    low = min(max(low, -((m - size * spacing) // stride)), high)
+    high = max(min(high, (size * (counts[row, level] - 2 * spacing) - 1 - m) // stride + 1), low)
+    return low, high
+
+
+@njit(cache=True)
 def _add_level(record, amplitude, t, decay, row, level, tables, stride, low, high):
     r"""Add a wave to the samples from ``low`` to ``high`` of a group that starts at the time ``t`` after the arrival,
-    as far as the level ``level`` of its table covers them. Returns the range of these samples.
+    from the level ``level`` of its table, which covers them (:func:`_level_samples`).
 
     The cubic polynomial through four values of the level, ``spacing`` values apart, gives the value at the time of
     a sample and the decay of the wave."""
-    values, starts, counts, times, strides, _ = tables
+    values, starts, _, times, strides, _, _ = tables
     size = strides[row, level]
     spacing = 1 if level > 0 else max(1, int(0.5 * decay / PULSE_STEP))
     # The time of the first sample in the level, in steps of the pulse
     position = (t - times[row, level]) / PULSE_STEP
     m = int(np.floor(position))
-    # The samples whose four values are in the level
-    low = min(max(low, -((m - size * spacing) // stride)), high)
-    high = max(min(high, (size * (counts[row, level] - 2 * spacing) - 1 - m) // stride + 1), low)
     # The weights of the values are the same for every sample, or for one in ``cycle``
     cycle = max(1, size // stride)
     hop = cycle * stride // size
@@ -221,27 +240,56 @@ def _add_level(record, amplitude, t, decay, row, level, tables, stride, low, hig
             record[s] += (w0.real * z0.real - w0.imag * z0.imag + w1.real * z1.real - w1.imag * z1.imag
                           + w2.real * z2.real - w2.imag * z2.imag + w3.real * z3.real - w3.imag * z3.imag)
             k += hop
-    return low, high
 
 
 @njit(cache=True)
-def _add_wave(record, amplitude, delay, decay, row, tables, first, stride, count, n_groups):
-    r"""Add a wave with the pulse of the table ``row``, the complex ``amplitude``, the arrival time ``delay`` and, if it
-    is evanescent, the decay ``decay`` to the samples of a record."""
+def _add_tail(record, amplitude, t, decay, row, tables, stride, high):
+    r"""Add a wave to the samples before ``high`` of a group that starts at the time ``t`` after the arrival, before the
+    start of its table. There, the analytic signal of the displacement falls as :math:`1/t`, and each time derivative
+    adds one to the power. The first value of level 0 gives its size."""
+    values, starts, _, times, _, powers, _ = tables
+    amplitude = amplitude * values[starts[row, 0]]
+    for s in range(high):
+        ratio = times[row, 0] / complex(t + s * stride * PULSE_STEP, -decay)
+        value = amplitude
+        for _ in range(powers[row]):
+            value *= ratio
+        record[s] += value.real
+
+
+@njit(cache=True)
+def _add_wave(record, amplitude, end, delay, decay, row, tables, first, stride, count, n_groups):
+    r"""Add a wave with the pulse of the table ``row`` and the complex ``amplitude`` to the samples of a record, at a
+    station or at the end ``end`` of a gauge. ``delay`` and ``decay`` hold the arrival times and, if the wave is
+    evanescent, the decays at the station, or at both ends of the gauge.
+
+    A channel records the difference between the two ends. If they are close, it is much smaller than their values, so
+    both ends take these from the same level of the table at each sample."""
+    middle = 0.5 * (decay[0] + decay[-1])
+    close = (abs(delay[-1] - delay[0]) <= LEVEL_OFFSET + middle
+             and abs(decay[-1] - decay[0]) <= CLOSE_DECAYS * (LEVEL_OFFSET + middle))
+    nearest = middle if close else decay[end]
     level = 0
-    if decay > 0.0:
-        level = int(np.log(1.0 + decay / LEVEL_OFFSET) / np.log(LEVEL_RATIO) + 0.5)
+    if nearest > 0.0:
+        level = int(np.log(1.0 + nearest / LEVEL_OFFSET) / np.log(LEVEL_RATIO) + 0.5)
         level = min(level, tables[-1][row] - 1)
     start = 0
     for g in range(n_groups):
         samples = record[start:start + count[g]]
         start += count[g]
-        t = first[g] - delay
-        low, high = _add_level(samples, amplitude, t, decay, row, level, tables, stride[g], 0, count[g])
+        # The samples in the level, and in level 0 far from the onset of the pulse
+        low, high = 0, count[g]
+        before, after = 0, count[g]
+        for other in range(delay.size) if close else range(end, end + 1):
+            t = first[g] - delay[other]
+            low, high = _level_samples(t, decay[other], row, level, tables, stride[g], low, high)
+            before, after = _level_samples(t, decay[other], row, 0, tables, stride[g], before, after)
+        t = first[g] - delay[end]
+        _add_level(samples, amplitude, t, decay[end], row, level, tables, stride[g], low, high)
         if level > 0:
-            # Level 0 far from the onset of the pulse
-            _add_level(samples, amplitude, t, decay, row, 0, tables, stride[g], 0, low)
-            _add_level(samples, amplitude, t, decay, row, 0, tables, stride[g], high, count[g])
+            _add_level(samples, amplitude, t, decay[end], row, 0, tables, stride[g], before, low)
+            _add_level(samples, amplitude, t, decay[end], row, 0, tables, stride[g], max(high, before), after)
+        _add_tail(samples, amplitude, t, decay[end], row, tables, stride[g], min(before, low))
 
 
 @njit(cache=True)
@@ -338,14 +386,16 @@ def record_peaks(phase, kind, p, weights, v_p, v_s, t_star, x, depth, ends, tang
                     delay[n_waves] = (p[i, a] * h + q_in * z0 + q.real * z) / ts + shift
                     decay[n_waves] = q.imag * z / ts
                     n_waves += 1
-            n_groups = _sample_groups(start, stop, delay[:n_waves][decay[:n_waves] == 0.0], first, stride, count)
+            n_groups = _sample_groups(start, stop, delay[:n_waves][decay[:n_waves] <= ONSET_AFTER], first, stride, count)
             records[:, :np.sum(count[:n_groups])] = 0.0
             for k in range(n_waves):
+                # The two ends of the gauge follow each other
+                pair = slice(k - k % n_ends, k - k % n_ends + n_ends)
                 for part in range(2):
                     scale = row_weight[i] if part == 1 else 1.0 - row_weight[i]
                     for c in range(n_components if scale > 0.0 else 0):
-                        _add_wave(records[c], scale * amplitude[k, c], delay[k], decay[k], rows[i, part], tables,
-                                  first, stride, count, n_groups)
+                        _add_wave(records[c], scale * amplitude[k, c], k % n_ends, delay[pair], decay[pair],
+                                  rows[i, part], tables, first, stride, count, n_groups)
                 if k == n_ends - 1:
                     # So far the record has only the incident wave
                     peaks[i, 1] += weights[i, a] * _peak(records, stride, count, n_groups)

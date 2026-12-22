@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - a combined geometry of which only some geometries have a `Surface` column gets the magnitudes of all its receivers (#24). The receivers of the other geometries had an empty weight and no magnitude, so the magnitude of the network was missing or too high. They now follow their depths, as without the column
 - `DetectionParameters` accepts `None` for one of `min_stations_p` and `min_stations_s`, for example for a run with P waves only (#25). Every run stopped with a `TypeError`
 - `read_velocity` adds the S-wave velocity as the column `Vs`, as the documentation says (#26)
+- `fs_factor='plane_wave'` gives the correct factor of SV beyond the critical angle for receivers that the evanescent P wave reaches long after SV (#27). For a DAS channel with strain data, the values at the two ends of the gauge could come from different parts of the table of the pulse, although the channel records their small difference, and beyond the start of the table the wave was missing. Single channels change by up to 0.03 magnitude units, the maps of the examples by less than 0.001
 
 ## [v1.1.0] - 2026-10-12
 

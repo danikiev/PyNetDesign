@@ -204,13 +204,49 @@ class TestFactor:
         np.testing.assert_allclose(factors, expected, rtol=0.02)
         assert np.ptp(factors) > 1.0
 
+    def test_strain_of_deep_channels_beyond_the_critical_angle(self):
+        """SV on fibers in several directions, at depths where the evanescent P wave arrives 1.6 to 12 T_d later. Its
+        displacement falls only as 1/t, and the channel records the small difference between the two ends of its gauge:
+        the factor changes smoothly with the depth and agrees with the Fourier synthesis."""
+        for angle, t_star, fc in ((35.8, 0.035, 1.6), (37.3, 0.0127, 10.0), (48.3, 0.012, 23.0)):
+            p, duration = slowness("SV", angle)[0], max(1.0 / fc, np.pi * t_star)
+            depths = np.linspace(1.6, 12.0, 3000) * duration / np.sqrt(1.0 / VS**2 - p**2)
+            for dip in (0.0, 40.0, 90.0):
+                tangent = [np.cos(np.radians(dip)), 0.0, np.sin(np.radians(dip))]
+                ends = np.stack([np.zeros_like(depths), depths], axis=1)[:, np.newaxis] + [
+                    [s * tangent[0], s * tangent[2]] for s in (-5.0, 5.0)]
+                factors = free_surface_pulse_factors("SV", "DAS", np.full(depths.size, p), VP, VS, t_star, fc, depths,
+                                                     ends, tangent, record="displacement")
+                assert np.abs(np.diff(np.log(factors))).max() < 0.02
+                for k in (0, 900, 2000):
+                    expected = synthesis("SV", "DAS", angle, t_star, fc, depths[k], ends[k], tangent,
+                                         record="displacement", n=2**18)
+                    np.testing.assert_allclose(factors[k], expected, rtol=0.01)
+
+    @pytest.mark.parametrize("kind, record, angle, t_star, fc, delay", [
+        # Long after SV: the displacement of the P wave is not zero before its onset
+        ("3C", "displacement", 36.5, 0.21, 2.9, 5.7), ("3C", "displacement", 36.0, 0.05, 6.0, 9.0),
+        # The small difference between the two ends of a gauge, near the onset
+        ("DAS", "displacement", 37.0, 0.05, 1.0, 0.46),
+        # Hardly beyond the critical angle: the P wave has a sharp onset, as below it
+        ("3C", "acceleration", 35.32, 0.0032, 1.9, 0.34), ("DAS", "velocity", 35.32, 0.0036, 1.4, 0.11)])
+    def test_evanescent_wave(self, kind, record, angle, t_star, fc, delay):
+        """SV beyond the critical angle, with a P wave that arrives ``delay`` T_d later, against the Fourier synthesis"""
+        p, duration = slowness("SV", angle)[0], max(1.0 / fc, np.pi * t_star)
+        depth = delay * duration / np.sqrt(1.0 / VS**2 - p**2)
+        ends, tangent = [[-5.0, depth], [5.0, depth]], [1.0, 0.0, 0.0]
+        factors = free_surface_pulse_factors("SV", kind, p, VP, VS, t_star, fc, depth, ends, tangent, record=record)
+        expected = synthesis("SV", kind, angle, t_star, fc, depth, ends, tangent, record=record, n=2**20)
+        np.testing.assert_allclose(factors, expected, rtol=0.004)
+
     def test_one_without_reflected_waves(self):
-        """At 500 m, the reflected waves arrive more than 3 T_d = 0.05 s after the incident wave."""
+        """At 500 m, the reflected waves arrive more than 3 T_d = 0.05 s after the incident wave. The evanescent P wave of
+        SV at 40 degrees changes the peak by only 2e-4."""
         for phase in PHASES:
             for kind in ("3C", "DAS"):
                 factors = free_surface_pulse_factors(phase, kind, slowness(phase, [0.0, 40.0, 70.0]), VP, VS, T_STAR, FC,
                                                      500.0, [[0.0, 495.0], [0.0, 505.0]], [0.0, 0.6, 0.8])
-                np.testing.assert_array_equal(factors, 1.0)
+                np.testing.assert_allclose(factors, 1.0, rtol=1e-3 if phase == "SV" else 0)
 
     @pytest.mark.parametrize("phase", ["SV", "SH"])
     def test_one_where_the_ends_of_the_gauge_move_together(self, phase):
