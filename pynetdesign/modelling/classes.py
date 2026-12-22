@@ -21,7 +21,9 @@ class DetectionParameters:
         Minimum number of receivers on which the event must be detected with P waves.
         A geometry with its own number
         (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) uses it instead,
-        except in a combined geometry with ``gd_mode='single'``.
+        except in a combined geometry with ``gd_mode='single'``. One of
+        ``min_stations_p`` and ``min_stations_s`` can be ``None``: a run that needs
+        its phase then uses 3.
     min_stations_s : :obj:`int`
         Minimum number of receivers on which the event must be detected with S waves,
         see ``min_stations_p``.
@@ -134,7 +136,7 @@ class DetectionParameters:
         if not (self.min_SNR_p > 0 and self.min_SNR_s > 0):
             raise ValueError("Minimum S/N ratios must be positive")
 
-        if not (self.min_stations_p > 0 and self.min_stations_s > 0):
+        if any(number is not None and not number > 0 for number in (self.min_stations_p, self.min_stations_s)):
             raise ValueError("Minimum number of stations must be positive")
 
         if self.f_p is not None:

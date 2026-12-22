@@ -4,10 +4,18 @@ The network threshold at a grid point is the N-th smallest per-station threshold
 so that the event is required to be detected on at least N receivers. For joint
 P and S detection the stricter of the two thresholds applies.
 """
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from pynetdesign.modelling.classes import DetectionParameters
+from pynetdesign.modelling.core import get_mag_sensitivity
+from pynetdesign.modelling.io import read_geometry, read_velocity
 from pynetdesign.modelling.utils import check_min_stations, mag_detectable
+
+# The four surface stations of example 2
+EXAMPLE_DIR = Path(__file__).resolve().parents[1] / "data" / "homo" / "test_02"
 
 
 def stations_grid(p_values, s_values):
@@ -105,3 +113,43 @@ class TestGuards:
             check_min_stations(min_stations_p=4, min_stations_s=1, n_stations=3, wave_mode='PS')
         # None means "unset" and is skipped
         check_min_stations(min_stations_p=None, min_stations_s=None, n_stations=1, wave_mode='PS')
+
+
+class TestDetectionParameters:
+    """Numbers of stations in the detection parameters"""
+
+    @staticmethod
+    def parameters(min_stations_p, min_stations_s):
+        return DetectionParameters(min_SNR_p=2, min_SNR_s=2, min_stations_p=min_stations_p,
+                                   min_stations_s=min_stations_s)
+
+    @pytest.mark.parametrize("numbers", [(2, None), (None, 2), (1, 5)])
+    def test_one_number_is_enough(self, numbers):
+        """A run with one wave needs no number for the other one."""
+        params = self.parameters(*numbers)
+        params.validate()
+        assert (params.min_stations_p, params.min_stations_s) == numbers
+
+    def test_runs_with_one_number(self):
+        """A run that needs the phase without a number uses 3 for it."""
+        geometry_df = read_geometry(str(next(EXAMPLE_DIR.glob("TMPL_net_geometry*.txt"))))
+        velocity_df = read_velocity(str(EXAMPLE_DIR / "TMPL_velocity_model.txt"))
+        grid = np.array([[500.0, 300.0, 1000.0], [-1500.0, 800.0, 2500.0]])
+
+        def run(numbers, wave_mode):
+            return get_mag_sensitivity(grid, geometry_df, velocity_df, self.parameters(*numbers),
+                                       wave_mode=wave_mode)
+
+        np.testing.assert_array_equal(run((2, None), 'P'), run((2, 1), 'P'))
+        np.testing.assert_array_equal(run((2, None), 'S'), run((2, 3), 'S'))
+        np.testing.assert_array_equal(run((None, 2), 'P'), run((3, 2), 'P'))
+        assert np.all(run((2, 1), 'S') < run((2, None), 'S'))
+
+    @pytest.mark.parametrize("numbers", [(0, 2), (2, 0), (-1, None), (None, 0)])
+    def test_rejects_non_positive(self, numbers):
+        with pytest.raises(ValueError, match="must be positive"):
+            self.parameters(*numbers).validate()
+
+    def test_rejects_no_number(self):
+        with pytest.raises(ValueError, match="can not be None"):
+            self.parameters(None, None).validate()
