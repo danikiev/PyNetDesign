@@ -337,20 +337,17 @@ for gd_mode in ('any', 'all'):
 ###############################################################################
 # Plot magnitude sensitivity of the three modes
 # ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-# The three maps use the same colorbar range. The cells without a magnitude are
-# gray.
+# ``plot_sensitivity_comparison`` draws the three maps side by side, with the
+# same colors and one colorbar. The cells without a magnitude are gray.
 
-values = np.concatenate(list(Z_slice_mag_sens.values()))
-clb_range = (np.floor(np.nanmin(values) * 10) / 10, np.ceil(np.nanmax(values) * 10) / 10)
-for gd_mode in gd_modes:
-    _ = pndvis.sensitivity.plot_sensitivity_slice(sens_data=Z_slice_mag_sens[gd_mode], xi=gx, yi=gy,
-                                                  geometry_df=combined_geometry_df,
-                                                  plot_title=f"Magnitude sensitivity, gd_mode='{gd_mode}', P and S"
-                                                             f" at depth {slice_Z} m: Map view",
-                                                  clb_title="$M_w$",
-                                                  clb_range=clb_range,
-                                                  station_marker_size=60,
-                                                  plot_names=False)
+_ = pndvis.sensitivity.plot_sensitivity_comparison(sensitivity_data=list(Z_slice_mag_sens.values()),
+                                                   panel_titles=[f"gd_mode='{gd_mode}'" for gd_mode in gd_modes],
+                                                   xi=gx, yi=gy,
+                                                   geometry_dfs=[combined_geometry_df] * 3,
+                                                   plot_title=f"Magnitude sensitivity, P and S at depth {slice_Z} m: Map view",
+                                                   clb_title="$M_w$",
+                                                   station_marker_size=60,
+                                                   plot_names=False)
 
 ###############################################################################
 # With ``'any'``, the map is nearly that of ``'single'``: the 3 stations detect

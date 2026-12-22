@@ -207,6 +207,7 @@ Sensitivity
    :toctree: generated/
 
    plot_sensitivity_slice
+   plot_sensitivity_comparison
 
 .. _utils_visualization:
 
