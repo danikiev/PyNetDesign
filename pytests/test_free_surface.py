@@ -70,6 +70,15 @@ class TestModes:
             station_coords_on_surface=weights, fs_mode='auto')
         np.testing.assert_allclose(fs_p[0], [1.5, 1.25, 1.0, 2.0])
 
+    def test_receiver_without_a_weight_follows_its_depth(self):
+        """NaN is a receiver without a weight, as in a combined geometry of which
+        only some geometries have a Surface column."""
+        weights = np.array([np.nan, 0.5, np.nan, 1.0])
+        fs_p, _ = p_and_s_coefficients(
+            station_coords=mixed_geometry(), grid_coords=GRID,
+            station_coords_on_surface=weights, fs_mode='auto')
+        np.testing.assert_allclose(fs_p[0], [2.0, 1.5, 1.0, 2.0])
+
     def test_rejects_unknown_mode(self):
         with pytest.raises(ValueError):
             compute_free_surface_coefficients(station_coords=mixed_geometry(),
@@ -232,6 +241,14 @@ class TestDasGaugeRule:
         weights[0] = 1.0
         fs = coefficients(cable, fs_mode='auto', station_coords_on_surface=weights)
         np.testing.assert_array_equal(fs, 1.0 + weights)
+
+    def test_das_channel_without_a_weight_follows_the_gauge_rule(self):
+        """The gauge of the top channel leaves the surface, so it gets no factor."""
+        cable = vertical_cable(spacing=10.0)
+        weights = np.full(len(cable), np.nan)
+        weights[3] = 1.0
+        fs = coefficients(cable, fs_mode='auto', station_coords_on_surface=weights)
+        np.testing.assert_array_equal(fs, np.where(np.arange(len(cable)) == 3, 2.0, 1.0))
 
     def test_combined_geometry(self):
         stations = station_table([[0.0, 0.0, 0.0], [500.0, 0.0, 0.0]])

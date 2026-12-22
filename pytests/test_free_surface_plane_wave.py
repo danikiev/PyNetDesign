@@ -360,6 +360,19 @@ class TestCoefficients:
             else:
                 np.testing.assert_array_equal(values, depth[phase] if fs_mode == "on" else 1.0)
 
+    def test_receivers_without_a_surface_weight(self):
+        """NaN is a receiver without a weight: it gets the factor at its depth, and 1 for a ray that goes down to it, from
+        the last grid point."""
+        table = stations([[0.0, 0.0, 30.0]] * 3)
+        grid = np.concatenate([events([25.0, 65.0], 1000.0, origin=(0.0, 0.0, 30.0)), [[400.0, 0.0, 10.0]]])
+        fs_coef = coefficients(table, grid, station_coords_on_surface=np.array([np.nan, 0.25, np.nan]))
+        depth = coefficients(table, grid)
+        weighted = coefficients(table, grid, station_coords_on_surface=np.full(3, 0.25))
+        for phase, values in fs_coef.items():
+            np.testing.assert_array_equal(values[:, [0, 2]], depth[phase][:, [0, 2]])
+            np.testing.assert_array_equal(values[:, 1], weighted[phase][:, 1])
+            assert values[2, 0] == 1.0 != values[2, 1]
+
     @pytest.mark.parametrize("dip", [90.0, 50.0])
     def test_gauge_is_cut_at_the_surface_and_at_the_end_of_the_cable(self, dip):
         """A cable that comes from above the surface: the gauge of a channel in the middle is whole, the upper end of

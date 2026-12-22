@@ -94,6 +94,28 @@ def test_get_mag_sensitivity_computes_each_geometry_on_its_own():
     np.testing.assert_array_equal(get_mag_sensitivity(GRID, geometry, VELOCITY, params, wave_mode='PS'), expected)
 
 
+@pytest.mark.parametrize('fs_factor', ['constant', 'plane_wave'])
+@pytest.mark.parametrize('with_column', [['3C stations'], ['Cable 10 m'], ['3C stations', 'Cable 10 m']])
+def test_surface_column_in_some_geometries_only(with_column, fs_factor):
+    """The other geometries keep the magnitudes that they have alone: their receivers follow their depths."""
+    names = ['3C stations', '3C stations B', 'Cable 10 m']
+    geometries = parts()
+    for name in with_column:
+        geometries[name]['Surface'] = 0.5
+    geometry = combine_geometry(*[geometries[name] for name in names], names=names)
+    # One receiver more than those with the column
+    n = 1 + sum(len(geometries[name]) for name in with_column)
+    params = DetectionParameters(min_SNR_p=2, min_SNR_s=2, min_stations_p=n, min_stations_s=n, fs_factor=fs_factor)
+    alone = [get_mag_sensitivity_local(GRID, geometries[name], VELOCITY, params, wave_mode='P') for name in names]
+    for name, expected in zip(names, alone):
+        result = get_mag_sensitivity_local(GRID, geometry.recover(name), VELOCITY, params, wave_mode='P')
+        np.testing.assert_array_equal(result, expected)
+    result = get_mag_sensitivity(GRID, geometry, VELOCITY, params, wave_mode='P')
+    assert np.all(np.isfinite(result))
+    np.testing.assert_array_equal(result, mag_detectable(np.concatenate(alone, axis=2), min_stations_p=n,
+                                                         wave_mode='P'))
+
+
 @pytest.mark.parametrize('force_tangent', [False, True])
 def test_each_geometry_gets_the_coefficients_that_it_gets_alone(force_tangent):
     geometry = combined(ALL)

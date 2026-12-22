@@ -499,6 +499,7 @@ Example :ref:`sphx_glr_examples_14_1_ms_homo_test_14.py` shows how the plane-wav
 
 **Surface weights.**
 With ``fs_mode='auto'``, a ``Surface`` column of the geometry gives the weights of all receivers instead of their depths, DAS channels included.
+In a combined geometry, the receivers of a geometry without this column follow their depths.
 A receiver with the weight :math:`w` gets the factor :math:`1 + (F_0 - 1)\,w`, with :math:`F_0 = 2`, or with its plane-wave factor at the free surface.
 With ``fs_mode='on'``, the column is not used.
 

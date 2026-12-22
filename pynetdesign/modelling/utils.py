@@ -1799,10 +1799,11 @@ class _PlaneWaveCoefficients:
         self.t_star = {phase: np.broadcast_to(values, self.shape) for phase, values in t_star.items()}
         self.kinds, self.tangents, offsets, self.records = _free_surface_receivers(station_coords, geometry_df,
                                                                                    amps_type)
-        # A receiver with a Surface weight is at the free surface, whatever its depth
-        self.weighted = surface_weights is not None
-        self.weights = surface_weights if self.weighted else np.ones(self.shape[1])
-        depth = np.zeros(self.shape[1]) if self.weighted else station_coords[:, 2] - fs_depth
+        # A receiver with a Surface weight is at the free surface, whatever its depth. The
+        # weight is NaN for a receiver without one
+        self.weighted = ~np.isnan(surface_weights)
+        self.weights = np.where(self.weighted, surface_weights, 1.0)
+        depth = np.where(self.weighted, 0.0, station_coords[:, 2] - fs_depth)
         # The free surface cuts the gauge of a channel below it: an end above the surface
         # moves along the fiber to the surface. A receiver above the surface is at it
         ends = depth[:, np.newaxis] + offsets[:, :, 2]
@@ -1860,7 +1861,7 @@ class _PlaneWaveCoefficients:
             grid, station = np.divmod(pairs[first:first + self.CHUNK], self.shape[1])
             rays = self.grid_coords[grid] - self.station_coords[station]
             # 1 for a ray that goes down to the receiver, and for a grid point at the receiver
-            rows = np.flatnonzero(np.any(rays != 0.0, axis=1) & ((rays[:, 2] >= 0.0) | self.weighted))
+            rows = np.flatnonzero(np.any(rays != 0.0, axis=1) & ((rays[:, 2] >= 0.0) | self.weighted[station]))
             factors[first + rows] = self._plane_wave_factors(phase, grid[rows], station[rows], rays[rows],
                                                              corner_frequency)
         return factors
@@ -1951,8 +1952,8 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         Per-station indicator of whether the station is on the free surface, as a
         1D array of the same length as the number of stations, with values in
         [0, 1]. Values between 0 and 1 act as a weighting factor between no
-        amplification and full amplification. If ``None``, the indicator is
-        derived from the station depths.
+        amplification and full amplification. For a station with NaN, or if
+        ``None``, the indicator is derived from the station depth.
     fs_mode : :obj:`str`, optional, default: ``'auto'``
         Free surface correction mode, can be ``'auto'``, ``'on'`` or ``'off'``.
         If ``'on'``, the correction is applied to stations close to the free
@@ -2032,8 +2033,8 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
     if fs_deviation < 0:
         raise ValueError("Free surface level deviation must be non-negative.")
 
-    # Check and normalize the optional per-station weights
-    surface_weights = None
+    # Check and normalize the optional per-station weights, NaN for a station without one
+    surface_weights = np.full(n_stations, np.nan)
     if station_coords_on_surface is not None:
         station_coords_on_surface = np.asarray(station_coords_on_surface)
         if station_coords_on_surface.ndim != 1 or station_coords_on_surface.shape[0] != n_stations:
@@ -2055,8 +2056,8 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
         if t_star is None or any(phase not in t_star for phase in phases):
             raise ValueError("fs_factor='plane_wave' needs t_star of every phase.")
         coefficients = _PlaneWaveCoefficients(station_coords, grid_coords,
-                                              surface_weights if fs_mode == 'auto' else None, fs_depth,
-                                              geometry_df, v_p, v_s, t_star, amps_type)
+                                              surface_weights if fs_mode == 'auto' else np.full(n_stations, np.nan),
+                                              fs_depth, geometry_df, v_p, v_s, t_star, amps_type)
         if return_function:
             return coefficients
         return {phase: coefficients(phase, corner_frequency) for phase in phases}
@@ -2066,8 +2067,9 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
 
     # Decide how much of the full amplification applies to each station
     if fs_mode == 'auto':
-        if surface_weights is None:
-            surface_weights = _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation)
+        surface_weights = np.where(np.isnan(surface_weights),
+                                   _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation),
+                                   surface_weights)
     elif fs_mode == 'on':
         surface_weights = _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation)
     elif fs_mode == 'off':
