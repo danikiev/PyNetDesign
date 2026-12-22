@@ -76,6 +76,13 @@ def slowness(phase, angles):
     return np.sin(np.radians(np.atleast_1d(angles))) / (VP if phase == "P" else VS)
 
 
+def angle_at_the_surface(angles, distance, depth):
+    """The angle of incidence at the surface above a receiver at ``depth``, for an event at ``distance`` from the
+    receiver with the angle of incidence ``angles`` there (degrees)."""
+    angles = np.radians(angles)
+    return np.degrees(np.arctan2(distance * np.sin(angles), distance * np.cos(angles) + depth))
+
+
 def surface_motion(phase, p):
     """Motion of a harmonic plane wave of unit amplitude along the direction of propagation and along the vertical, at
     the free surface (Aki and Richards, 2002, Section 5.2) and in the incident wave alone."""
@@ -88,10 +95,12 @@ def surface_motion(phase, p):
 
 
 def synthesis(phase, kind, angle, t_star, fc, depth, ends=None, tangent=None, s_minus_p=np.inf, record="velocity",
-              n=2**15, samples=40):
+              n=2**15, samples=40, angle_surface=None):
     """The factor from a Fourier synthesis of the waves with the time dependence exp(i omega t) and ``samples`` samples
-    in t*: the sum of the incident and the reflected waves at the receiver, or at the two ends of its gauge."""
-    p = slowness(phase, angle)[0]
+    in t*: the sum of the incident and the reflected waves at the receiver, or at the two ends of its gauge. The
+    reflected waves have the angle of incidence ``angle_surface``, if given, the incident wave at the receiver has
+    ``angle``."""
+    p_ray, p = slowness(phase, [angle, angle if angle_surface is None else angle_surface])
     # An evanescent wave decays with the depth: its vertical slowness has a negative imaginary part
     q_p, q_s = (np.conj(np.sqrt(complex(1.0 / v**2 - p**2))) for v in (VP, VS))
     q_in = (q_p if phase == "P" else q_s).real
@@ -106,13 +115,17 @@ def synthesis(phase, kind, angle, t_star, fc, depth, ends=None, tangent=None, s_
         mu, lam = VS**2, VP**2 - 2.0 * VS**2
         return np.array([mu * (q * u[0] + p * u[2]), lam * (p * u[0] + q * u[2]) + 2.0 * mu * q * u[2]])
 
+    q_ray = np.sqrt(1.0 / (VP if phase == "P" else VS)**2 - p_ray**2)
+    direct = {"P": [VP * p_ray, 0.0, -VP * q_ray], "SV": [VS * q_ray, 0.0, VS * p_ray], "SH": [0.0, 1.0, 0.0]}[phase]
+    # The motion of each wave, its horizontal slowness, and its vertical slowness up to the surface and at the receiver
+    waves = [(np.array(direct), p_ray, q_ray, -q_ray)]
     if phase == "SH":
-        waves = [(np.array([0.0, 1.0, 0.0]), -q_in), (np.array([0.0, 1.0, 0.0]), q_s)]
+        waves += [(np.array([0.0, 1.0, 0.0]), p, q_in, q_s)]
     else:
         incident = longitudinal(-q_in) if phase == "P" else transverse(-q_in)
         a_p, a_s = np.linalg.solve(np.stack([traction(longitudinal(q_p), q_p), traction(transverse(q_s), q_s)], axis=1),
                                    -traction(incident, -q_in))
-        waves = [(incident, -q_in), (a_p * longitudinal(q_p), q_p), (a_s * transverse(q_s), q_s)]
+        waves += [(a_p * longitudinal(q_p), p, q_in, q_p), (a_s * transverse(q_s), p, q_in, q_s)]
     duration = max(1.0 / fc, np.pi * t_star)
     stop = max(min(2.5 * duration, s_minus_p - 0.5 * duration), 0.5 * duration)
     dt = t_star / samples
@@ -130,12 +143,12 @@ def synthesis(phase, kind, angle, t_star, fc, depth, ends=None, tangent=None, s_
     peaks = []
     for kept in (waves, waves[:1]):
         motion = np.zeros((len(points), 3, f.size), dtype=complex)
-        for wave, (amplitude, q) in enumerate(kept):
-            late = -q.imag * shallow > 4.0 * duration if np.imag(q) else q_in * depth + np.real(q) * shallow > 3.0 * duration
+        for wave, (amplitude, p_wave, q_up, q) in enumerate(kept):
+            late = -q.imag * shallow > 4.0 * duration if np.imag(q) else q_up * depth + np.real(q) * shallow > 3.0 * duration
             if wave > 0 and late:
                 continue
             for k, (h, z) in enumerate(points):
-                delay = p * h + q_in * depth + q * z
+                delay = p_wave * h + q_up * depth + q * z
                 motion[k] += amplitude[:, np.newaxis] * np.exp(-2j * np.pi * f * (delay + start))
         if kind == "DAS":
             trace = np.abs(np.fft.irfft(pulse * (np.asarray(tangent) @ (motion[1] - motion[0])), n))
@@ -175,9 +188,10 @@ class TestFactor:
     @pytest.mark.parametrize("phase", PHASES)
     def test_fourier_synthesis(self, phase):
         """Stations and channels at random depths, angles of incidence and orientations, with pulses from short to
-        long, every record and, for P, the S wave that ends the window. The last 30 pulses are so long that the kernel
-        takes its fine samples only near the onsets of the waves."""
-        rng = np.random.default_rng(20)
+        long, every record and, for P, the S wave that ends the window. In every second case, the ray to the surface is
+        steeper than the ray to the receiver. The last 30 pulses are so long that the kernel takes its fine samples only
+        near the onsets of the waves."""
+        rng, steeper = np.random.default_rng(20), np.random.default_rng(28)
         pairs, expected = [], []
         velocity = VP if phase == "P" else VS
         for case in range(180):
@@ -187,6 +201,7 @@ class TestFactor:
             fc = 10**(rng.uniform(-1.0, 1.5) if case < 150 else rng.uniform(-1.7, -1.4)) / t_star
             duration = max(1.0 / fc, np.pi * t_star)
             angle = rng.uniform(0.0, 89.0)
+            angle_surface = angle * (steeper.uniform(0.3, 1.0) if case % 2 else 1.0)
             depth = rng.choice([0.0, 1.0], p=[0.2, 0.8]) * rng.uniform(0.0, 2.0) * duration * velocity
             tangent = rng.normal(size=3)
             tangent /= np.linalg.norm(tangent)
@@ -195,12 +210,13 @@ class TestFactor:
             ends = [(h * min(1.0, depth / max(-z, 1e-9)) if z < 0 else h, max(depth + z, 0.0))
                     for h, z in (-half, half)]
             s_minus_p = rng.uniform(0.3, 4.0) * duration if phase == "P" else np.inf
-            pairs.append((kind, slowness(phase, angle)[0], t_star, fc, depth, ends, tangent, s_minus_p, record))
+            pairs.append((kind, *slowness(phase, [angle, angle_surface]), t_star, fc, depth, ends, tangent, s_minus_p,
+                          record))
             expected.append(synthesis(phase, kind, angle, t_star, fc, depth, ends, tangent, s_minus_p, record,
-                                      n=2**15 if case < 150 else 2**17))
-        kinds, p, t_star, fc, depth, ends, tangents, s_minus_p, records = zip(*pairs)
+                                      n=2**15 if case < 150 else 2**17, angle_surface=angle_surface))
+        kinds, p, p_surface, t_star, fc, depth, ends, tangents, s_minus_p, records = zip(*pairs)
         factors = free_surface_pulse_factors(phase, kinds, p, VP, VS, t_star, fc, depth, ends, tangents, s_minus_p,
-                                             record=records)
+                                             record=records, p_surface=p_surface)
         np.testing.assert_allclose(factors, expected, rtol=0.02)
         assert np.ptp(factors) > 1.0
 
@@ -286,7 +302,8 @@ class TestFactor:
             free_surface_pulse_factors("P", "fiber", *arguments)
         with pytest.raises(ValueError, match="record of a receiver"):
             free_surface_pulse_factors("P", "3C", *arguments, record="strain")
-        for wrong in (dict(t_star=-1.0), dict(corner_frequency=0.0), dict(corner_frequency=np.nan), dict(p=[np.inf])):
+        for wrong in (dict(t_star=-1.0), dict(corner_frequency=0.0), dict(corner_frequency=np.nan), dict(p=[np.inf]),
+                      dict(p_surface=[np.nan])):
             with pytest.raises(ValueError, match="must be finite"):
                 free_surface_pulse_factors("P", "3C", **{**dict(p=[1e-4], v_p=VP, v_s=VS, t_star=T_STAR,
                                                                 corner_frequency=FC, depth=0.0), **wrong})
@@ -306,20 +323,44 @@ class TestCoefficients:
         turned = events(angles, 1000.0)[:, [1, 0, 2]] * [1.0, -1.0, 1.0]
         np.testing.assert_allclose(coefficients(table, turned)["P"], fs_coef["P"], rtol=1e-6)
 
-    def test_sv_is_the_ratio_of_the_mean_peaks(self):
-        """The means over the angles within min(sqrt(lambda / R), 20 degrees) of that of the ray, from 0 to 90 degrees:
-        the 8 angles give the ratio of the means of 400 angles within 0.01 Mw."""
-        geometry_df = stations([[0.0, 0.0, 0.0], [0.0, 0.0, 10.0]])
+    def test_one_angle_at_the_surface(self, monkeypatch):
+        """A station at the surface, or with a Surface weight, gets the factors for the slownesses ``p`` alone, bit by
+        bit: the ray to the surface is that to the station."""
+        grid = events(np.arange(0.0, 90.0, 7.0), 1000.0, origin=(0.0, 0.0, 30.0))
+        table, weights = stations([[0.0, 0.0, 0.0], [0.0, 0.0, 30.0]]), np.array([np.nan, 1.0])
+        got, original = coefficients(table, grid, station_coords_on_surface=weights), utils.free_surface_pulse_factors
+        monkeypatch.setattr(utils, "free_surface_pulse_factors",
+                            lambda *args, p_surface, **kwargs: original(*args, **kwargs))
+        for phase, expected in coefficients(table, grid, station_coords_on_surface=weights).items():
+            np.testing.assert_array_equal(got[phase], expected)
+
+    @pytest.mark.parametrize("direction", [None, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)])
+    def test_sv_is_the_ratio_of_the_mean_peaks(self, direction):
+        """The means over the angles within min(sqrt(lambda / R), 20 degrees) of that of the ray at the surface, from 0
+        to 90 degrees. The angles of the incident wave at the receiver differ from them by the difference of the two
+        rays, and are cut at 90 degrees. The 8 angles give the ratio of the means of 400 angles within 0.01 Mw, on
+        stations and on vertical and horizontal fibers."""
+        angles = np.array([1.0, 15.0, 33.0, 37.0, 60.0, 80.0, 90.0])
         for distance in (200.0, 3000.0):
-            angles = np.array([1.0, 15.0, 33.0, 37.0, 60.0, 88.0])
-            # Each station has its own events, so that the angles are those of its rays
-            got = np.stack([coefficients(geometry_df, events(angles, distance, origin=(0.0, 0.0, z)))["SV"][:, i]
-                            for i, z in enumerate((0.0, 10.0))])
             half = min(np.degrees(np.sqrt(VS * np.pi * T_STAR / distance)), 20.0)
-            low, high = np.maximum(angles - half, 0.0), np.minimum(angles + half, 90.0)
-            p = slowness("SV", low[:, np.newaxis] + (high - low)[:, np.newaxis] * (np.arange(400) + 0.5) / 400)
-            expected = np.stack([free_surface_pulse_factors("SV", "3C", p, VP, VS, T_STAR, FC, z) for z in (0.0, 10.0)])
-            np.testing.assert_allclose(got, expected, rtol=0.03)
+            for z in (0.0, 10.0, 40.0) if direction is None else (10.0, 40.0):
+                if direction is None:
+                    kind, table, fiber = "3C", stations([[0.0, 0.0, z]]), {}
+                else:
+                    # The middle channel of a short cable; the waves travel towards -X
+                    kind, table = "DAS", cable(np.array([0.0, 0.0, z]) - 8.0 * np.array(direction), direction, 17)
+                    fiber = dict(gauge_ends=[[-s * direction[0], z + s * direction[2]] for s in (-5.0, 5.0)],
+                                 tangents=[-direction[0], 0.0, direction[2]], record="displacement")
+                # Each receiver has its own events, so that the angles are those of its rays
+                grid = events(angles, distance, origin=(0.0, 0.0, z))
+                got = coefficients(table, grid)["SV"][:, len(table) // 2]
+                surface = angle_at_the_surface(angles, distance, z)
+                low, high = np.maximum(surface - half, 0.0), np.minimum(surface + half, 90.0)
+                nodes = low[:, np.newaxis] + (high - low)[:, np.newaxis] * (np.arange(400) + 0.5) / 400
+                at_receiver = np.clip(nodes + (angles - surface)[:, np.newaxis], 0.0, 90.0)
+                expected = free_surface_pulse_factors("SV", kind, slowness("SV", at_receiver), VP, VS, T_STAR, FC, z,
+                                                      p_surface=slowness("SV", nodes), **fiber)
+                np.testing.assert_allclose(got, expected, rtol=0.03, err_msg=f"{distance} m, {z} m")
 
     def test_sv_along_an_inclined_cable(self):
         """SV leaves no strain along a fiber that it follows. The ray is nearly parallel to the cable at some of its
@@ -333,16 +374,18 @@ class TestCoefficients:
         inner = slice(5, -5)  # The channels with their whole gauge length
         factors = coefficients(geometry_df, event)["SV"][0, inner]
         rays = event[0] - coords[inner]
-        angles = np.degrees(np.arctan2(rays[:, 0], rays[:, 2]))
+        angles, surface = (np.degrees(np.arctan2(rays[:, 0], z)) for z in (rays[:, 2], event[0, 2]))
         half = np.degrees(np.sqrt(VS * np.pi * T_STAR / np.linalg.norm(rays, axis=1)))
         # The critical angle and the direction of the fiber are within reach of these angles
-        assert np.all(angles - half < tilt) and np.all(angles + half > CRITICAL)
-        p = slowness("SV", angles[:, np.newaxis] + half[:, np.newaxis] * np.linspace(-1.0, 1.0, 401)[np.newaxis])
+        assert np.all(angles - half < tilt) and np.all(surface + half > CRITICAL)
+        p, p_surface = (slowness("SV", a[:, np.newaxis] + half[:, np.newaxis] * np.linspace(-1.0, 1.0, 401))
+                        for a in (angles, surface))
         depths = coords[inner, 2]
         ends = np.stack([np.stack([-side * direction[0] * np.ones_like(depths), depths + side * direction[2]], axis=1)
                          for side in (-0.5 * gauge_length, 0.5 * gauge_length)], axis=1)
         expected = free_surface_pulse_factors("SV", "DAS", p, VP, VS, T_STAR, FC, depths, ends,
-                                              [-direction[0], 0.0, direction[2]], record="displacement")
+                                              [-direction[0], 0.0, direction[2]], record="displacement",
+                                              p_surface=p_surface)
         magnitudes = 2.0 / 3.0 * np.log10(np.stack([factors, expected]))
         assert np.abs(np.diff(magnitudes, axis=0)).max() < 0.05
         assert np.abs(np.diff(magnitudes[0])).max() < 0.05
@@ -354,6 +397,28 @@ class TestCoefficients:
             np.testing.assert_array_equal(values, 1.0, err_msg=phase)
         below = coefficients(geometry_df, events([20.0, 70.0], 4.0, origin=(0.0, 0.0, 5.0)))
         assert np.all(below["P"] > 1.3)
+
+    @pytest.mark.parametrize("depth", [500.0, 1500.0])
+    def test_one_for_deep_receivers_near_the_depth_of_the_event(self, depth):
+        """The direct ray is almost horizontal, but the reflected waves reach the surface first and arrive long after
+        it, at geophones and at the channels of a vertical and of a horizontal cable. Only SV near the critical angle
+        keeps a trace of the evanescent P wave."""
+        grid = np.array([[x, 0.0, depth + below] for x in (300.0, 1000.0) for below in (0.0, 1.0, 5.0, 20.0)])
+        for table in (stations([[0.0, 0.0, depth]] * 2, components=["ZNE", "Z"]),
+                      cable([0.0, 0.0, depth - 10.0], [0.0, 0.0, 1.0], 21),
+                      cable([-10.0, 0.0, depth], [1.0, 0.0, 0.0], 21)):
+            for phase, values in coefficients(table, grid).items():
+                np.testing.assert_allclose(values, 1.0, rtol=2e-3 if phase == "SV" else 0, err_msg=phase)
+
+    def test_full_waveform_solution_near_the_depth_of_the_event(self):
+        """Geophones in a well and events up to 40 m deeper, where the ray to the surface is steeper than the direct
+        ray. The records of SV cannot be compared: for shallow events, they also have the Rayleigh wave."""
+        for depth, x, event_depth, *expected in FULL_WAVEFORM_WELL:
+            grid = np.array([[x, 0.0, event_depth]])
+            distance = np.hypot(x, event_depth - depth)
+            got = [coefficients(stations([[0.0, 0.0, depth]]), grid, t_star=distance / (v * q))[phase][0, 0]
+                   for phase, v, q in (("P", VP, QP), ("SH", VS, QS))]
+            np.testing.assert_allclose(got, expected, rtol=0.03, err_msg=f"{depth}, {x}, {event_depth}")
 
     def test_window_of_p_ends_before_s_arrives(self):
         """On a vertical cable at a depth of 25 m, the reflected P wave raises the record after the peak of the incident
@@ -422,7 +487,8 @@ class TestCoefficients:
             # The distances of the ends along the fiber; the waves travel towards -X
             ends = [[[-s * cosine, max(depth + s * sine, 0.0)] for s in ends]]
             expected = free_surface_pulse_factors("P", "DAS", slowness("P", 40.0), VP, VS, T_STAR, FC, depth, ends,
-                                                  [-cosine, 0.0, sine], record="displacement")
+                                                  [-cosine, 0.0, sine], record="displacement",
+                                                  p_surface=slowness("P", angle_at_the_surface(40.0, 1000.0, depth)))
             np.testing.assert_allclose(fs_coef["P"][0, channel], expected[0], rtol=1e-6)
 
     def test_records_of_the_data(self, monkeypatch):
@@ -494,8 +560,14 @@ FULL_WAVEFORM = {
                                        (7000.0, 4003.0, -0.341, -0.033)],
     "test_05/TMPL_net_geometry_Inclined.txt": [(-5000.0, 1503.0, -0.295, -0.055), (-7000.0, 2503.0, -0.602, -0.144),
                                                (-5000.0, 4003.0, -0.198, -0.067), (4000.0, 753.0, -0.370, 0.024),
-                                               (7000.0, 1503.0, -0.373, 0.018)],
+                                               (7000.0, 1503.0, -0.373, 0.018), (5000.0, 250.0, -0.267, -0.074)],
 }
+
+# The factors of P and SH in the same solution for three-component geophones at X = 0 with velocity data: the depth of
+# the geophone, X and the depth of the event, and the two factors
+FULL_WAVEFORM_WELL = [(20.0, 300.0, 41.0, 1.011, 1.276), (20.0, 600.0, 60.0, 0.933, 1.756),
+                      (40.0, 600.0, 41.0, 0.956, 1.571), (40.0, 1000.0, 81.0, 0.940, 1.682),
+                      (80.0, 1000.0, 81.0, 1.004, 1.024), (150.0, 600.0, 151.0, 1.000, 1.000)]
 
 
 class TestThresholds:

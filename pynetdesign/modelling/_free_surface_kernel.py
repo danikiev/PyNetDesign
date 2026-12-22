@@ -315,19 +315,21 @@ def _peak(records, stride, count, n_groups):
 
 
 @njit(parallel=True, cache=True)
-def record_peaks(phase, kind, p, weights, v_p, v_s, t_star, x, depth, ends, tangent, s_minus_p, reference_frequency,
-                 rows, row_weight, tables, peaks):
+def record_peaks(phase, kind, p, p_surface, weights, v_p, v_s, t_star, x, depth, ends, tangent, s_minus_p,
+                 reference_frequency, rows, row_weight, tables, peaks):
     r"""
     Peaks of the record of every pair of a wave and a receiver, ``peaks`` (n, 2): with
     the waves that the free surface reflects, and of the incident wave alone.
 
     ``phase`` is 0 for P, 1 for SV and 2 for SH, and ``kind`` (n,) is 0 for a
     three-component station, 1 for a vertical-component station and 2 for a DAS channel.
-    The peaks are the sums over the horizontal slownesses ``p`` (n, m) with the weights
-    ``weights`` (n, m). Both are 1 where the record has no reflected wave. The tables of
-    the pulse are the rows ``rows`` (n, 2) of ``tables`` (:func:`pulse_tables`), the
-    second with the weight ``row_weight`` (n,). Times and depths in seconds and metres;
-    ``t_star`` (n,) and ``x`` (n,), :math:`f_c t^*`, must be positive.
+    The peaks are the sums over m rays with the weights ``weights`` (n, m). ``p`` (n, m)
+    is the horizontal slowness of the incident wave at the receiver, ``p_surface`` (n, m)
+    that at the free surface, which the reflected waves have. Both peaks are 1 where the
+    record has no reflected wave. The tables of the pulse are the rows ``rows`` (n, 2) of
+    ``tables`` (:func:`pulse_tables`), the second with the weight ``row_weight`` (n,).
+    Times and depths in seconds and metres; ``t_star`` (n,) and ``x`` (n,),
+    :math:`f_c t^*`, must be positive.
     """
     n_angles = p.shape[1]
     for i in prange(p.shape[0]):
@@ -340,7 +342,7 @@ def record_peaks(phase, kind, p, weights, v_p, v_s, t_star, x, depth, ends, tang
         # Whether the record has the reflected P and S waves, at any angle
         any_reflected = False
         for a in range(n_angles):
-            xi, eta = _vertical_slownesses(p[i, a], v_p, v_s)
+            xi, eta = _vertical_slownesses(p_surface[i, a], v_p, v_s)
             q_in = xi.real if phase == 0 else eta.real
             any_reflected |= ((phase != 2 and _in_record(q_in, xi, z0, shallow, period * ts))
                               or _in_record(q_in, eta, z0, shallow, period * ts))
@@ -364,14 +366,22 @@ def record_peaks(phase, kind, p, weights, v_p, v_s, t_star, x, depth, ends, tang
         records = np.empty((2, MAX_SAMPLES))
         peaks[i, 0] = peaks[i, 1] = 0.0
         for a in range(n_angles):
+            # The incident wave has the angle of the ray at the receiver, the reflected
+            # waves that of the ray at the surface
             xi, eta = _vertical_slownesses(p[i, a], v_p, v_s)
-            q_in = xi.real if phase == 0 else eta.real
+            q_ray = xi.real if phase == 0 else eta.real
             _plane_waves(phase, p[i, a], v_p, v_s, xi, eta, waves)
+            incident = waves[0].copy()
+            xi, eta = _vertical_slownesses(p_surface[i, a], v_p, v_s)
+            q_in = xi.real if phase == 0 else eta.real
+            _plane_waves(phase, p_surface[i, a], v_p, v_s, xi, eta, waves)
+            waves[0] = incident
             # The waves at the station, or at the two ends of the gauge of the channel
             n_waves = 0
-            for w, q in enumerate((complex(-q_in), xi, eta)):
+            for w, q in enumerate((complex(-q_ray), xi, eta)):
                 if w > 0 and ((w == 1 and phase == 2) or not _in_record(q_in, q, z0, shallow, period * ts)):
                     continue
+                slowness, q_up = (p[i, a], q_ray) if w == 0 else (p_surface[i, a], q_in)
                 for end in range(n_ends):
                     h, z = (ends[i, end, 0], ends[i, end, 1]) if das else (0.0, z0)
                     if das:
@@ -383,7 +393,7 @@ def record_peaks(phase, kind, p, weights, v_p, v_s, t_star, x, depth, ends, tang
                     else:
                         amplitude[n_waves, 0] = waves[w, 0] + waves[w, 1]
                         amplitude[n_waves, 1] = waves[w, 2]
-                    delay[n_waves] = (p[i, a] * h + q_in * z0 + q.real * z) / ts + shift
+                    delay[n_waves] = (slowness * h + q_up * z0 + q.real * z) / ts + shift
                     decay[n_waves] = q.imag * z / ts
                     n_waves += 1
             n_groups = _sample_groups(start, stop, delay[:n_waves][decay[:n_waves] <= ONSET_AFTER], first, stride, count)

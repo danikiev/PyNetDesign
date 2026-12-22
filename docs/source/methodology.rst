@@ -474,7 +474,20 @@ The depth range of the interference thus grows with the length of the pulse, and
    Near the top, it cancels much of the strain of the incident wave for the larger events, whose pulses are long.
    Farther down, it arrives when the strain rate of the incident wave has changed its sign, and the channel records more than the incident wave.
 
-The wavefront of an event is curved, and the angle of incidence varies over the zone of the surface that forms the record, the Fresnel zone.
+The wavefront of an event is curved, which matters in two ways.
+First, the ray of the event to the surface above a buried receiver is steeper than its ray to the receiver.
+The reflected waves have reached the surface first, so their slownesses are those of the angle of incidence :math:`i_0` of the steeper ray,
+
+.. math::
+   :label: free_surface_angle
+
+   \tan i_0 = \frac{x}{z_e},
+
+with the horizontal distance :math:`x` of the event from the receiver and its depth :math:`z_e` below the free surface.
+Only the incident wave at the receiver has the angle of the ray to the receiver.
+At a deep receiver near the depth of the event, this ray is almost horizontal, but the reflected waves still arrive much later, and :math:`F = 1`.
+
+Second, the angle of incidence varies over the zone of the surface that forms the record, the Fresnel zone.
 This matters for SV, whose factor changes fast with the angle near the critical angle, and is zero at some angles where a plane wave would leave no record.
 For SV, both peaks are therefore means over the angles of incidence within
 
@@ -483,7 +496,7 @@ For SV, both peaks are therefore means over the angles of incidence within
 
    \Delta = \min\left(\sqrt{\beta T_d/R},\ 20^\circ\right)
 
-of that of the ray, the first in radians, with the wavelength :math:`\beta T_d` and the distance :math:`R` of the receiver from the event.
+of :math:`i_0`, the first in radians, with the wavelength :math:`\beta T_d` and the distance :math:`R` of the receiver from the event.
 :math:`F` is the ratio of the two means.
 
 The plane-wave factor does not change the receiver projection (Section :ref:`das_directionality`) and the gauge response (Section :ref:`das_strain_response`), which describe the record of the incident wave.

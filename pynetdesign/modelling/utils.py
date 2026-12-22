@@ -1603,7 +1603,8 @@ def free_surface_pulse_factors(phase: str,
                                tangents=None,
                                s_minus_p=None,
                                record='velocity',
-                               weights=None) -> np.ndarray:
+                               weights=None,
+                               p_surface=None) -> np.ndarray:
     r"""
     Free-surface factor of a plane wave with the pulse of an event, for pairs of a wave
     and a receiver.
@@ -1614,6 +1615,11 @@ def free_surface_pulse_factors(phase: str,
     record of a receiver at the depth :math:`z` is the sum of the incident wave and of
     the reflected waves, which arrive later. Beyond the critical angle of SV, the
     reflected P wave decays with the depth, and the waves have complex amplitudes.
+
+    The wavefront of an event is curved: its ray to the surface above a buried receiver
+    is steeper than its ray to the receiver. With ``p_surface``, the reflected waves have
+    the horizontal slowness of the ray to the surface, and only the incident wave at the
+    receiver has that of the ray to the receiver, :math:`p`.
 
     The incident wave has the pulse of :func:`das_record_table`, with the corner
     frequency :math:`f_c` and the attenuation :math:`t^*`, as a record of the
@@ -1671,6 +1677,9 @@ def free_surface_pulse_factors(phase: str,
     weights : array_like, optional
         Weights of the slownesses of a mean, of the shape of ``p``. If ``None``, equal
         weights.
+    p_surface : array_like, optional
+        Horizontal slownesses of the same rays at the free surface above the receiver
+        (s/m), of the shape of ``p``. If ``None``, those of ``p``.
 
     Returns
     -------
@@ -1693,6 +1702,7 @@ def free_surface_pulse_factors(phase: str,
     p = np.array(p, dtype=float, ndmin=1, order='C')
     if p.ndim == 1:
         p = p[:, np.newaxis]
+    p_surface = p if p_surface is None else np.array(np.reshape(p_surface, p.shape), dtype=float, order='C')
     n = len(p)
     if n == 0:
         return np.empty(0)
@@ -1711,7 +1721,8 @@ def free_surface_pulse_factors(phase: str,
     kinds = codes(kinds, ("3C", "Z", "DAS"), "The kind of a receiver")
     records = codes(record, FS_RECORDS, "The record of a receiver")
     t_star, corner_frequency = column(t_star), column(corner_frequency)
-    if not (np.all(np.isfinite(p)) and np.all((t_star >= 0) & np.isfinite(t_star))
+    if not (np.all(np.isfinite(p)) and np.all(np.isfinite(p_surface))
+            and np.all((t_star >= 0) & np.isfinite(t_star))
             and np.all((corner_frequency > 0) & np.isfinite(corner_frequency))):
         raise ValueError("The slowness must be finite, t* finite and not negative, and the corner frequency finite "
                          "and positive.")
@@ -1729,7 +1740,7 @@ def free_surface_pulse_factors(phase: str,
     tables = kernel.pulse_tables(keys % grid.size, [FS_RECORDS[key // grid.size] for key in keys], phase == "SV")
 
     peaks = np.empty((n, 2))
-    kernel.record_peaks(("P", "SV", "SH").index(phase), kinds, p,
+    kernel.record_peaks(("P", "SV", "SH").index(phase), kinds, p, p_surface,
                         column(1.0 if weights is None else weights, p.shape[1:]), float(v_p), float(v_s), t_star, x,
                         column(depth), column(0.0 if gauge_ends is None else gauge_ends, (2, 2)),
                         column(0.0 if tangents is None else tangents, (3,)),
@@ -1870,6 +1881,10 @@ class _PlaneWaveCoefficients:
         r"""Plane-wave factors of the rays ``rays`` from the receivers ``station`` to the grid points ``grid``."""
         horizontal = np.hypot(rays[:, 0], rays[:, 1])
         distance = np.hypot(horizontal, rays[:, 2])
+        # The reflected waves reach the surface first: the ray to the surface above a buried
+        # receiver is steeper than the ray to the receiver
+        height = np.abs(rays[:, 2])
+        height_surface = height + self.depths[station]
         t_star = self.t_star[phase][grid, station]
         # The horizontal direction of propagation, towards the receiver, and the direction
         # across it, as in _polarization_vectors for a vertical ray
@@ -1884,20 +1899,23 @@ class _PlaneWaveCoefficients:
                                self.end_depths[station]], axis=2)
         s_minus_p = weights = None
         if phase == 'SV':
-            # Means over the angles of the Fresnel zone of the curved wavefront
+            # Means over the angles of the Fresnel zone of the curved wavefront at the surface
             wavelength = self.v_s * np.maximum(1.0 / corner_frequency, np.pi * t_star)
             half_width = np.minimum(np.sqrt(wavelength / distance), np.radians(FS_SV_MEAN_LIMIT))
-            angles, weights = _sv_mean_angles(np.arctan2(horizontal, np.abs(rays[:, 2])), half_width,
-                                              np.arcsin(self.v_s / self.v_p))
-            p = np.sin(angles) / self.v_s
+            angle, angle_surface = np.arctan2(horizontal, height), np.arctan2(horizontal, height_surface)
+            angles, weights = _sv_mean_angles(angle_surface, half_width, np.arcsin(self.v_s / self.v_p))
+            p_surface = np.sin(angles) / self.v_s
+            p = np.sin(np.clip(angles + (angle - angle_surface)[:, np.newaxis], 0.0, 0.5 * np.pi)) / self.v_s
         elif phase == 'SH':
             p = horizontal / distance / self.v_s
+            p_surface = horizontal / np.hypot(horizontal, height_surface) / self.v_s
         else:
             p = horizontal / distance / self.v_p
+            p_surface = horizontal / np.hypot(horizontal, height_surface) / self.v_p
             s_minus_p = distance * (1.0 / self.v_s - 1.0 / self.v_p)
         return free_surface_pulse_factors(phase, self.kinds[station], p, self.v_p, self.v_s, t_star, corner_frequency,
                                           self.depths[station], gauge_ends, tangents, s_minus_p,
-                                          record=self.records[station], weights=weights)
+                                          record=self.records[station], weights=weights, p_surface=p_surface)
 
 
 def compute_free_surface_coefficients(station_coords: np.ndarray,
@@ -1933,14 +1951,16 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
 
     With ``fs_factor='plane_wave'``, every receiver gets the factor of a plane wave with
     the pulse of the event, at its depth below the free surface level
-    (:func:`free_surface_pulse_factors`), for the angle of the straight ray and for the
-    record that its data measure: the displacement for displacement and strain data, the
-    acceleration for acceleration data and the particle velocity otherwise. The factor of
-    SV is the ratio of the mean peaks over the angles of incidence within
-    :math:`\min(\sqrt{\lambda/R}, 20^\circ)` of that of the ray, with the wavelength
-    :math:`\lambda` and the distance :math:`R`. A ray that goes down to the receiver,
-    from a grid point above it, gets the factor 1. A receiver that records nothing of a
-    phase, such as P at grazing incidence at the surface, gets the coefficient NaN.
+    (:func:`free_surface_pulse_factors`), for the record that its data measure: the
+    displacement for displacement and strain data, the acceleration for acceleration data
+    and the particle velocity otherwise. The incident wave has the angle of incidence of
+    the straight ray to the receiver, and the reflected waves have that of the straight
+    ray to the surface above the receiver. The factor of SV is the ratio of the mean peaks
+    over the angles at the surface within :math:`\min(\sqrt{\lambda/R}, 20^\circ)` of that
+    of the ray, with the wavelength :math:`\lambda` and the distance :math:`R`. A ray that
+    goes down to the receiver, from a grid point above it, gets the factor 1. A receiver
+    that records nothing of a phase, such as P at grazing incidence at the surface, gets
+    the coefficient NaN.
 
     Parameters
     ----------
