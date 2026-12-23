@@ -45,6 +45,10 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     (:func:`~pynetdesign.modelling.utils.das_record_response`), which needs the gauge
     length of ``geometry_df``. With ``station_coords``, the gauge response is 1.
 
+    A receiver closer than 1e-6 m to a grid point counts as a receiver at the event: it
+    records nothing and gets no magnitude there (NaN), or raises a ValueError with
+    ``strict_nan_check``.
+
     Parameters
     ----------
     grid_coords : :obj:`numpy.ndarray`
@@ -261,6 +265,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     # Precompute distances between all grid points and all stations
     # Shape: (n_grid_points, n_stations)
     distances = np.linalg.norm(grid_coords[:, np.newaxis] - station_coords, axis=2)
+    # A receiver at the event records nothing, also if the coordinates differ by rounding
+    distances[distances < 1e-6] = 0.0
     if strict_nan_check:
         if np.any(distances == 0):
             raise ValueError("Zero distance: source and receiver must have different coordinates")

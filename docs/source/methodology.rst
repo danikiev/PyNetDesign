@@ -275,8 +275,10 @@ values at a grid point in ascending order, the network threshold for a phase is 
 for detection. A receiver that cannot record a phase, for example a DAS channel that the
 phase reaches with a polarization perpendicular to the fiber (Sections
 :ref:`das_directionality` and :ref:`das_strain_response`), has no threshold of that phase
-and does not count. If fewer than :math:`N` receivers can record a phase, the phase has
-no network threshold, and the event is not detected with it.
+and does not count. Neither does a receiver at the position of the event, closer to it
+than :math:`10^{-6}` m, because the amplitude of a point source is infinite there. If fewer
+than :math:`N` receivers can record a phase, the phase has no network threshold, and the
+event is not detected with it.
 
 The phases that decide the detection are set by the option ``detection_phases``. ``'P'``
 or ``'S'`` require the detection with this phase. ``'P and S'`` requires the detection
