@@ -2,7 +2,8 @@ r"""
 14.1 Plane-wave free-surface factor
 ===================================
 This is an example of computing magnitude sensitivity with the plane-wave free-surface
-factor (option ``fs_factor``).
+factor (option ``fs_factor``). The option is experimental and may change in a later
+release.
 
 Test case 14:
 

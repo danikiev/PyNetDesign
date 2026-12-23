@@ -80,7 +80,7 @@ class DetectionParameters:
         a receiver at the free surface records twice the incident wave. With
         ``'plane_wave'``, every receiver gets the factor of a plane wave with the pulse of
         the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
-        used.
+        used. This option is experimental and may change in a later release.
 
     Notes
     -----

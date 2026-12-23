@@ -137,6 +137,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         'plane_wave', every receiver gets the factor of a plane wave with the pulse of
         the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
         used; see Section :ref:`free_surface_boundary_condition` of the methodology.
+        This option is experimental and may change in a later release.
 
     Returns
     -------

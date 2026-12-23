@@ -1999,7 +1999,7 @@ def compute_free_surface_coefficients(station_coords: np.ndarray,
     fs_factor : :obj:`str`, optional, default: ``'constant'``
         Free-surface factor, ``'constant'`` or ``'plane_wave'``. The velocities,
         :math:`t^*`, the corner frequency and the type of the data are used only for
-        ``'plane_wave'``.
+        ``'plane_wave'``. This option is experimental and may change in a later release.
     phases : sequence of :obj:`str`, optional, default: ``("P", "SV", "SH")``
         Phases to compute coefficients for, drawn from 'P', 'SV' and 'SH'.
     v_p, v_s : :obj:`float`, optional

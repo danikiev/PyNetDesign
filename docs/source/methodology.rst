@@ -377,6 +377,10 @@ The option ``fs_factor`` selects the factor (:func:`~pynetdesign.modelling.utils
 ``'plane_wave'`` computes the factor of each receiver from its depth, the phase, the angle of incidence and the pulse of the event.
 With ``fs_mode='off'``, :math:`F = 1` for every receiver.
 
+.. note::
+
+   The option ``fs_factor`` is experimental: its name, its values and the results with ``'plane_wave'`` may change in a later release.
+
 **Constant factor.**
 With ``fs_factor='constant'``, :math:`F = 2` for a receiver on the free surface, and :math:`F = 1` for all others.
 This approximation corresponds exactly to the free-surface amplification factor of the displacement for normal or near-normal incidence, as derived from the free-surface reflection equations (:cite:t:`AkiRichards2002`, Section 5.2.2).
