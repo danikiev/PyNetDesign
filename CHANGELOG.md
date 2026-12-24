@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - the parameters of a `DetectionParameters` object can change after a run (#36). The run wrote the default corner frequencies of 100 Hz and the mode of `free_surface` into the object, so a later `stress_drop` or another `free_surface` raised a `ValueError`, as if both had been given
 - only the phases that decide the detection need a possible number of receivers (#36). A run with two receivers and `detection_phases='P'` raised a `ValueError`, because the number for S, 3 by default, exceeds the number of receivers. `detection_thresholds` takes `detection_phases` for this check
 - `clb_range` accepts the integers of numpy (#36)
+- `plt_style='imshow'` of `plot_sensitivity_slice` and `plot_sensitivity_comparison` shows each magnitude at its node also if the steps of a coordinate vector are uneven (#38). All cells had the same size, so a map with nodes at the depths of 50, 100, 200, 400, 800 and 1600 m showed the magnitude of 200 m at 800 m. Maps with even steps do not change
+- `plot_stations_view` shows a vertical cable or a line of stations without grid points (#38). The margin of the axes was 10 % of the range of the coordinate, which is zero there, so the figure was empty
 
 ## [v1.1.0] - 2026-10-12
 

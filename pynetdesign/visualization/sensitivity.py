@@ -51,7 +51,9 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     dcolormap : :obj:`str` or :obj:`matplotlib.colors.Colormap`, default: 'cmc.bilbao'
         Data colormap to use for the plot
     plt_style : :obj:`str`, {'contourf','imshow'}, optional, default: 'contourf'
-        Plot style
+        Plot style. 'imshow' draws one cell around each grid node. 'contourf' interpolates
+        between the nodes, so its gray area around a node without a magnitude reaches the
+        next nodes
     plt_levels : :obj:`int`, optional, default: 21 if None
         Number of levels to plot in contours within the colorbar range.
         Has no effect on imshow
@@ -219,12 +221,18 @@ def _draw_slice(ax, sens_data, xi, yi, zi, geometry_df, plot_title, cmap, levels
     if plt_style == "contourf":
         im = ax.contourf(ci1,ci2,pdata, levels, cmap=cmap, extent=extent, extend=extend)
     elif plt_style == "imshow":
-        im = ax.imshow(pdata,
-                       origin='lower',
-                       extent=extent,
-                       cmap=cmap,
-                       vmin=vmin,
-                       vmax=vmax)
+        steps = [np.diff(np.asarray(ci, dtype=float)) for ci in (ci1, ci2)]
+        if all(np.allclose(step, step.mean(), rtol=1e-6, atol=0.0) for step in steps):
+            im = ax.imshow(pdata,
+                           origin='lower',
+                           extent=extent,
+                           cmap=cmap,
+                           vmin=vmin,
+                           vmax=vmax)
+        else:
+            # The cells of imshow have the same size. pcolormesh puts the edges halfway
+            # between the nodes
+            im = ax.pcolormesh(ci1, ci2, pdata, shading='nearest', cmap=cmap, vmin=vmin, vmax=vmax)
     else:
         raise ValueError("Unknown plot style: " + plt_style)
 
@@ -324,7 +332,9 @@ def plot_sensitivity_comparison(sensitivity_data: list,
     dcolormap : :obj:`str` or :obj:`matplotlib.colors.Colormap`, default: 'cmc.bilbao'
         Data colormap to use for the plot
     plt_style : :obj:`str`, {'contourf','imshow'}, optional, default: 'contourf'
-        Plot style
+        Plot style. 'imshow' draws one cell around each grid node. 'contourf' interpolates
+        between the nodes, so its gray area around a node without a magnitude reaches the
+        next nodes
     plt_levels : :obj:`int`, optional, default: 21 if None
         Number of levels to plot in contours within the colorbar range.
         Has no effect on imshow

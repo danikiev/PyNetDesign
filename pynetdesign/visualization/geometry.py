@@ -33,7 +33,9 @@ def plot_stations_view(df: pd.DataFrame,
         Default is 'xy'.
     x_offset : :obj:`float`, optional
         Offset added to the min and max X coordinates for axis limits.
-        If None, defaults to 10% of the X coordinate range.
+        If None, defaults to 10% of the X coordinate range, or of the range of the other
+        axis if the receivers have almost the same X coordinate. The same applies to the
+        other offsets.
     y_offset : :obj:`float`, optional
         Offset added to the min and max Y coordinates for axis limits.
         If None, defaults to 10% of the Y coordinate range.
@@ -125,15 +127,26 @@ def plot_stations_view(df: pd.DataFrame,
             zmin = z.min()
             zmax = z.max()
 
+    # Receivers with almost the same coordinate, as those of a vertical cable, would give an
+    # axis without a width. Its offset comes from the other axis of the view
+    sizes = {'x': xmax - xmin, 'y': ymax - ymin}
+    if view in ['xz', 'yz']:
+        sizes['z'] = zmax - zmin
+    largest = max(sizes[axis] for axis in view)
+
+    def visible(offset, axis):
+        return offset if sizes[axis] + 2 * offset > 0.01 * largest else offset_perc * largest
+
     # Calculate offsets
     if x_offset is None:
-        x_offset = offset_perc * (xmax - xmin)
+        x_offset = visible(offset_perc * (xmax - xmin), 'x')
     if y_offset is None:
-        y_offset = offset_perc * (ymax - ymin)
+        y_offset = visible(offset_perc * (ymax - ymin), 'y')
     if view in ['xz', 'yz'] and z_offset is None:
         z_offset = offset_perc * (zmax - zmin)
         if z_offset < 0.001 * (xmax - xmin + ymax - ymin):
             z_offset = offset_perc * min(xmax - xmin, ymax - ymin)
+        z_offset = visible(z_offset, 'z')
 
     # Create figure and axes
     fig, ax = plt.subplots(figsize=(10, 10))

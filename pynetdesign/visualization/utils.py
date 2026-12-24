@@ -57,7 +57,8 @@ def get_imshow_extent(ci1: np.ndarray, ci2: np.ndarray) -> tuple:
     has to reach half a grid step beyond the first and last nodes. The extent
     follows the order of the coordinate vectors, so with ``origin='lower'`` the
     first row and column are drawn at the first coordinates also for descending
-    vectors. ``imshow`` assumes uniform spacing; the mean step of each vector is used.
+    vectors. ``imshow`` assumes uniform spacing; the mean step of each vector is used,
+    so the extent is only right for vectors with even steps.
 
     Parameters
     ----------
