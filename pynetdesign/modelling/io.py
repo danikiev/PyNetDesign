@@ -18,6 +18,10 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
     
     It also stores and recovers attributes of the original dataframes.
 
+    :func:`read_geometry` gives a geometry in latitude and longitude local coordinates
+    relative to a reference point of its own. Here, all such geometries get the reference
+    point of the first one.
+
     Parameters
     ----------
     *dataframes : :obj:`pandas.DataFrame`
@@ -38,8 +42,9 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
     Raises
     ------
     ValueError
-        If no DataFrames are provided, or if the number of names doesn't match
-        the number of DataFrames.
+        If no DataFrames are provided, if the number of names doesn't match
+        the number of DataFrames, or if only some of the geometries were read from
+        latitude and longitude, so that their relative position is not known.
 
     Examples
     --------
@@ -65,6 +70,8 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
         names = [names.get(i, f'df{i}') for i in range(len(dataframes))]
     elif len(names) != len(dataframes):
         raise ValueError("The number of names must match the number of DataFrames.")
+
+    dataframes = _with_common_reference(dataframes, names)
 
     # Store attributes of each DataFrame
     attributes = {}
@@ -122,6 +129,30 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
     combined_df.is_combined = lambda: True
 
     return combined_df
+
+def _with_common_reference(dataframes, names) -> List[pd.DataFrame]:
+    r"""The geometries with the reference point of the first one, if they were read from latitude and longitude."""
+    references = [(df.attrs.get('reference_latitude'), df.attrs.get('reference_longitude')) for df in dataframes]
+    local = [name for name, reference in zip(names, references) if None in reference]
+    if len(local) == len(names):
+        return list(dataframes)
+    if local:
+        raise ValueError(
+            f"The geometries {local} have local coordinates, but the others were read from latitude and longitude, "
+            "so their relative position is not known. Set attrs['reference_latitude'] and "
+            "attrs['reference_longitude'] of a geometry with local coordinates to the latitude and longitude of its "
+            "origin.")
+
+    moved = []
+    for df, (lat, lon) in zip(dataframes, references):
+        if (lat, lon) != references[0]:
+            df = df.copy()
+            # One degree in metres at the reference point of this geometry, and its coordinates in degrees
+            (degree_x,), (degree_y,), _, _ = global2local([lat + 1.0], [lon + 1.0], lat, lon)
+            df['X'], df['Y'], *_ = global2local(lat + df['Y'] / degree_y, lon + df['X'] / degree_x, *references[0])
+            df.attrs['reference_latitude'], df.attrs['reference_longitude'] = references[0]
+        moved.append(df)
+    return moved
 
 def is_combined_geometry(df: pd.DataFrame) -> bool:
     r"""
@@ -332,6 +363,8 @@ def read_geometry(file_path: str) -> pd.DataFrame:
         
         - ``df.attrs['file_path']``: Path of the file that was read
         - ``df.attrs['original_coord_units']``: Original units of coordinate columns
+        - ``df.attrs['reference_latitude']``, ``df.attrs['reference_longitude']``: Origin of the
+          local coordinates, if the file has latitudes and longitudes
         - ``df.attrs['noise_type']``: Type of noise measurement
         - ``df.attrs['noise_unit']``: Original unit of noise measurement
         - ``df.attrs['gauge_length']``: Gauge length (if specified in the header)
