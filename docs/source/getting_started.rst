@@ -205,7 +205,10 @@ noise level. Every row must have one value for each column of the header, ``NaN`
 missing one, and the encoding of the file is UTF-8. A noise level must be positive;
 ``NaN`` marks a receiver that records nothing, for example a dead channel of a DAS cable.
 The rows of a DAS cable can repeat the value of the gauge length below ``GaugeLength``,
-which can stand at any place of the header. Optional columns are:
+which can stand at any place of the header. The rows of a DAS cable must follow the cable,
+because the direction of the fiber at a channel comes from the channels next to it. A file
+can hold several cables, one after the other: a distance of more than five times the median
+distance between the channels starts a new cable. Optional columns are:
 
 .. list-table::
    :header-rows: 1

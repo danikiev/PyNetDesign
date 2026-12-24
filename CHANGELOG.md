@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `combine_geometry` puts geometries in latitude and longitude at their right positions (#33). `read_geometry` gives each of them local coordinates relative to its own mean position, so all of them got the same centre: a well 8 km from the stations came to lie in the middle of them. They now get the origin of the first one. A geometry in local coordinates can only be combined with them if its attributes `reference_latitude` and `reference_longitude` give the position of its origin, else `combine_geometry` raises a `ValueError`
 - a copy, a part or a sorted version of a combined geometry can be used like the combined geometry itself (#34). pandas does not pass on the methods that `combine_geometry` attaches, so a run stopped with `'DataFrame' object has no attribute 'get_names'`. The rows of the geometries can also be mixed
 - `combine_geometry` raises a `ValueError` for equal names (#34). Geometries with the same name all got the data type and the gauge length of the last one, without a message
+- the first channel of every further cable in a DAS geometry with several cables gets the direction of its own cable (#35). It got the direction of the jump from the cable before. For two vertical wells 500 m apart in one file, the detectable magnitude with one channel was wrong by up to 0.96 for S, and with three channels by at most 0.01. A geometry with one cable does not change
 
 ## [v1.1.0] - 2026-10-12
 

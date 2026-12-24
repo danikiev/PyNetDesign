@@ -2121,14 +2121,30 @@ def _station_reference_vectors(station_coords: np.ndarray) -> np.ndarray:
     r"""
     Estimate the local cable tangent at each channel from its neighbours.
 
+    Where the geometry has several cables (:func:`_split_das_segments`), only the
+    channels of the same cable give the tangent, not the jump between two cables.
+    """
+    if len(station_coords) < 2:
+        raise ValueError("There must be at least two stations.")
+
+    vectors = _neighbour_vectors(station_coords)
+    segments = _split_das_segments(station_coords)
+    if len(segments) > 1:
+        for segment in segments:
+            if len(segment) > 1:
+                vectors[segment] = _neighbour_vectors(station_coords[segment])
+    return vectors
+
+
+def _neighbour_vectors(station_coords: np.ndarray) -> np.ndarray:
+    r"""
+    Vector from each channel to the next one, or from the previous one to it.
+
     The forward difference to the next channel is used by default. Where the cable
     turns by more than 30 degrees, or where the forward step exceeds ten times the
     backward step, the backward difference is used instead, so that a channel at a
     kink or at the end of a segment still receives a sensible tangent.
     """
-    if len(station_coords) < 2:
-        raise ValueError("There must be at least two stations.")
-
     station_vectors = np.diff(station_coords, axis=0)
     cn_vectors = np.vstack([station_vectors, station_vectors[-1]])
     cp_vectors = np.vstack([station_vectors[0], station_vectors])

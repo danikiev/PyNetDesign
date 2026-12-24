@@ -1,5 +1,5 @@
-"""Tests for combined geometries: the common origin of geometries in latitude and longitude, their names, and copies,
-parts and sorted versions of them."""
+"""Tests for combined geometries: the common origin of geometries in latitude and longitude, their names, copies, parts
+and sorted versions of them, and several cables in one DAS geometry."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,6 +7,7 @@ import pytest
 import pynetdesign.modelling as pndmod
 from pynetdesign.modelling.io import (combine_geometry, get_geometry_names, global2local, is_combined_geometry,
                                       read_geometry, recover_geometry)
+from pynetdesign.modelling.utils import _station_reference_vectors
 
 VELOCITY_DF = pd.DataFrame({"Depth": [0.0], "Vp": [4300.0], "VpVsRatio": [1.73], "Qp": [100.0], "Qs": [50.0],
                             "Rho": [2300.0], "Ep": [0.0], "Dt": [0.0], "Gm": [0.0], "Vs": [4300.0 / 1.73]})
@@ -124,3 +125,31 @@ class TestCopiesAndParts:
         for names in (["a", "a"], {0: "df1"}):
             with pytest.raises(ValueError, match="names of the geometries must be different"):
                 combine_geometry(station, station, names=names)
+
+
+class TestSeveralCables:
+    """In a DAS geometry with several cables, only the channels of a cable give its directions (#35)."""
+
+    @pytest.mark.parametrize("wave_mode", ["P", "SV", "PS"])
+    @pytest.mark.parametrize("cables", [[well(0.0), well(500.0)],
+                                        [[[x, y, 1.0] for x in np.arange(-500.0, 501.0, 10.0)] for y in (0.0, 300.0)]],
+                             ids=["two wells", "two parallel cables"])
+    def test_one_file_gives_the_map_of_two_files(self, cables, wave_mode):
+        kwargs = dict(noise_type="strain rate", noise=1e-9, gauge_length=10.0)
+        one = synthetic_geometry(cables[0] + cables[1], **kwargs)
+        two = combine_geometry(*(synthetic_geometry(cable, **kwargs) for cable in cables))
+        params = pndmod.classes.DetectionParameters(min_SNR_p=2, min_SNR_s=2, min_stations_p=1, min_stations_s=1)
+        args = VELOCITY_DF, params, wave_mode
+        np.testing.assert_allclose(pndmod.core.get_mag_sensitivity(GRID, one, *args),
+                                   pndmod.core.get_mag_sensitivity(GRID, two, *args), rtol=1e-12)
+
+    def test_directions(self):
+        """An isolated channel keeps the direction to its neighbour, and a cable with a bend of 90 degrees has the
+        directions along the cable."""
+        wells = np.array(well(0.0, 100.0) + well(500.0, 100.0))
+        np.testing.assert_allclose(_station_reference_vectors(wells), np.tile([0.0, 0.0, 10.0], (len(wells), 1)))
+        isolated = np.vstack([wells, [[2000.0, 0.0, 0.0]]])
+        np.testing.assert_allclose(_station_reference_vectors(isolated)[-1], [1500.0, 0.0, -100.0])
+        bend = np.array([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 0.0, 10.0], [20.0, 0.0, 20.0]])
+        np.testing.assert_allclose(_station_reference_vectors(bend),
+                                   [[10.0, 0.0, 0.0]] * 3 + [[0.0, 0.0, 10.0]] * 2)
