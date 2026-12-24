@@ -344,7 +344,8 @@ values at a grid point in ascending order, the network threshold for a phase is 
 :math:`N`-th smallest value, where :math:`N` is the minimum number of receivers required
 for detection. A receiver that cannot record a phase, for example a DAS channel that the
 phase reaches with a polarization perpendicular to the fiber (Sections
-:ref:`das_directionality` and :ref:`das_strain_response`), has no threshold of that phase
+:ref:`das_directionality` and :ref:`das_strain_response`) or a receiver on a nodal plane of
+a known source mechanism (Section :ref:`radiation_pattern`), has no threshold of that phase
 and does not count. Neither does a receiver at the position of the event, closer to it
 than :math:`10^{-6}` m, because the amplitude of a point source is infinite there. If fewer
 than :math:`N` receivers can record a phase, the phase has no network threshold, and the
@@ -802,11 +803,33 @@ Denoting by :math:`\mathbf s_{SV}` the unit SV polarization (in the ray plane) a
 In this documentation and in the magnitude-sensitivity formulas, :math:`|R|` denotes the **magnitude** of the appropriate factor (:math:`|R_P|` for P, :math:`|R_{SV}|` for SV, and :math:`|R_{SH}|` for SH).
 For ``wave_mode="S"``, PyNetDesign evaluates SV and SH separately and keeps the more detectable branch for each source-station pair.
 
+**Unknown mechanism.**
 For microseismic network design, the source mechanism and take-off directions are often unknown. 
 In that case, it is common to use an *effective* radiation-pattern magnitude (i.e., a somehow averaged value of :math:`|R|` over a suitable ensemble of mechanisms and directions).
 :cite:t:`HalloEisner2013` following :cite:t:`BooreBoatwright1984` suggest to use representative RMS values for DC seismic sources :math:`R_P^{\mathrm{eff}} = \sqrt{\langle R_P^2\rangle} \approx 0.52` and :math:`R_S^{\mathrm{eff}} = \sqrt{\langle R_S^2\rangle} \approx 0.63`.
-PyNetDesign uses fixed RMS constants :math:`R_P^{\mathrm{eff}}=\sqrt{4/15}\approx 0.516`, :math:`R_{SV}^{\mathrm{eff}}=\sqrt{7/30}\approx 0.483` for SV and :math:`R_{SH}^{\mathrm{eff}} = \sqrt{1/6}\approx 0.408` for SH.
+These two values are the same for every fault.
+The split of the S value into SV and SH depends on the fault: for a fault of unknown orientation, SV and SH have equal averages.
+By default (``source_mechanism='unknown'``), PyNetDesign uses the same P value, :math:`R_P^{\mathrm{eff}}=\sqrt{4/15}\approx 0.516`, and :math:`R_{SV}^{\mathrm{eff}} = R_{SH}^{\mathrm{eff}} = \sqrt{1/5}\approx 0.447` for SV and SH, whose squares add up to that of :math:`R_S^{\mathrm{eff}}`.
 See Section :ref:`derivation_radiation_pattern` for more information.
+
+**Known mechanism.**
+Near a known fault or in a known stress field, the mechanism of the events is often known.
+``source_mechanism`` then gives the angles of the fault or a moment tensor, the same for all events (Section :ref:`set_source_mechanism`).
+Every receiver gets its own factor :math:`|R|`, with the direction :math:`\mathbf n` of the straight ray from the event to the receiver and the polarization :math:`\mathbf e` of the phase (:func:`~pynetdesign.modelling.utils.source_radiation`).
+The moment tensor is divided by its scalar moment :math:`M_0 = (\sum_{ij} M_{ij}^2/2)^{1/2}` :cite:p:`SilverJordan1982`, so only the ratios of its components count.
+It need not be the tensor of a fault: an explosion, for example, radiates the same P wave in all directions and no S wave.
+
+On a nodal plane, :math:`R = 0`: a receiver there cannot record the phase, like a receiver with a zero projection, and does not count.
+A receiver near a nodal plane records a weak wave and needs a larger event than with the average, and a receiver far from the nodal planes needs a smaller one.
+The maps therefore get bands of low sensitivity where too many receivers are near a nodal plane :cite:p:`HalloEisner2013`.
+This matters most for networks with few receivers, and for vertical arrays, whose receivers all lie in the same horizontal direction from the event.
+For example, a vertical fiber records neither the P wave nor the S wave of a vertical strike-slip fault if the event lies exactly along the strike or across it.
+Example :ref:`sphx_glr_examples_15_1_ms_homo_test_15.py` shows the maps of a small network and of a vertical cable for several mechanisms.
+
+The factor of a known mechanism is that of a point source in a homogeneous medium.
+In real records, the pattern is weaker at high frequencies, because small heterogeneities of the rock scatter the waves :cite:p:`TakemuraFurumuraEtAl2009` and because the source is more complex than a point :cite:p:`TrugmanChuEtAl2021`.
+The bands along the nodal planes are then less pronounced than in the maps.
+The waves that the free surface sends back get the radiation of the direct wave, as for a plane wave.
 
 ----
 
@@ -1025,125 +1048,54 @@ Taking the square root provides the effective total S-wave magnitude:
 SV- and SH-wave average 
 -----------------------
 
-The total S-wave coefficient derived above describes the magnitude of the full transverse radiation vector.
-It does **not** imply equal partition between the SV and SH components.
+The S-wave average derived above is the same for every fault, but its split into SV, in the vertical plane of the ray, and SH, horizontal, depends on the orientation of the fault (:cite:t:`BooreBoatwright1984`, Table 1).
+The orientation of the fault of a future event is unknown, so the averages of SV and SH are those over all orientations, which have the same probability.
 
-To obtain component-wise averages, we now switch to the standard fault-based angular convention of :cite:t:`AkiRichards2002`.
-To avoid confusion with the spherical angles used above in the tensor-based derivation, we denote these fault-based angles by :math:`\Theta` and :math:`\Phi`.
-
-In this convention, the standard double-couple far-field radiation-pattern expressions for P, SV, and SH waves are:
+Let :math:`\mathbf{n}` be the unit normal of the fault, :math:`\mathbf{s}` the unit slip vector, perpendicular to :math:`\mathbf{n}`, and :math:`\mathbf{M} = M_0\,(\mathbf{s}\,\mathbf{n}^T + \mathbf{n}\,\mathbf{s}^T)` the moment tensor.
+The radiation factor of a wave with the unit polarization :math:`\mathbf{e}` in the direction :math:`\mathbf{\gamma}` is
 
 .. math::
+    R_e = \frac{\mathbf{e}^T \mathbf{M}\, \mathbf{\gamma}}{M_0} = (\mathbf{e}\cdot\mathbf{s})(\mathbf{n}\cdot\mathbf{\gamma}) + (\mathbf{e}\cdot\mathbf{n})(\mathbf{s}\cdot\mathbf{\gamma}).
 
-   R_P(\Theta,\Phi) = \sin 2\Theta \cos\Phi,
-
-.. math::
-
-   R_{SV}(\Theta,\Phi) = \cos 2\Theta \cos\Phi,
+A rotation of the fault by 90° about the ray turns its SV radiation in the direction of the ray into SH radiation.
+Both orientations have the same probability, so the averages of SV and SH over all orientations are equal, and each of them is half of the S-wave average:
 
 .. math::
+    \langle R_{SV}^2 \rangle = \langle R_{SH}^2 \rangle = \frac{1}{2}\,\langle R_S^2 \rangle = \frac{1}{5}.
 
-   R_{SH}(\Theta,\Phi) = -\cos\Theta \sin\Phi,
-
-where :math:`\Theta` is the take-off angle and :math:`\Phi` is the azimuth in the fault-based coordinate system.
-
-The effective component-wise coefficients are defined by RMS averaging over the focal sphere:
+The direct average gives the same value for every polarization :math:`\mathbf{e}` perpendicular to the ray.
+For two perpendicular unit vectors :math:`\mathbf{n}` and :math:`\mathbf{s}` of random orientation, :math:`\langle(\mathbf{e}\cdot\mathbf{s})^2(\mathbf{n}\cdot\mathbf{\gamma})^2\rangle = 2/15` and :math:`\langle(\mathbf{e}\cdot\mathbf{s})(\mathbf{n}\cdot\mathbf{\gamma})(\mathbf{e}\cdot\mathbf{n})(\mathbf{s}\cdot\mathbf{\gamma})\rangle = -1/30`, so that
 
 .. math::
+    \langle R_e^2 \rangle
+    = 2\,\langle(\mathbf{e}\cdot\mathbf{s})^2(\mathbf{n}\cdot\mathbf{\gamma})^2\rangle
+    + 2\,\langle(\mathbf{e}\cdot\mathbf{s})(\mathbf{n}\cdot\mathbf{\gamma})(\mathbf{e}\cdot\mathbf{n})(\mathbf{s}\cdot\mathbf{\gamma})\rangle
+    = \frac{4}{15} - \frac{1}{15} = \frac{1}{5}.
 
-   \langle R_{SV}^2 \rangle
-   =
-   \frac{1}{4\pi}
-   \int_0^{2\pi}\int_0^\pi
-   \cos^2 2\Theta \cos^2\Phi \sin\Theta\,d\Theta\,d\Phi,
-
-.. math::
-
-   \langle R_{SH}^2 \rangle
-   =
-   \frac{1}{4\pi}
-   \int_0^{2\pi}\int_0^\pi
-   \cos^2\Theta \sin^2\Phi \sin\Theta\,d\Theta\,d\Phi.
-
-Using
+Taking the square root provides the effective SV- and SH-wave magnitudes:
 
 .. math::
+    R_{SV}^{\mathrm{rms}} = R_{SH}^{\mathrm{rms}} = \sqrt{\frac{1}{5}} \approx 0.447 \approx 0.45.
 
-   \int_0^{2\pi}\cos^2\Phi\,d\Phi = \pi,
-   \qquad
-   \int_0^{2\pi}\sin^2\Phi\,d\Phi = \pi,
-
-.. math::
-
-   \int_0^\pi \cos^2 2\Theta \sin\Theta\,d\Theta = \frac{14}{15},
-   \qquad
-   \int_0^\pi \cos^2\Theta \sin\Theta\,d\Theta = \frac{2}{3},
-
-we obtain
+For one fault with the dip :math:`\delta` and the rake :math:`\lambda`, in contrast, the averages over all directions of the ray are
 
 .. math::
+    \langle R_{SH}^2 \rangle
+    =
+    \frac{1}{3}\left[\frac{1}{4}\sin^2 2\delta\,\sin^2\lambda + \sin^2\delta\,\cos^2\lambda\right]
+    +
+    \frac{1}{6}\left[\cos^2\delta\,\cos^2\lambda + \cos^2 2\delta\,\sin^2\lambda\right],
+    \qquad
+    \langle R_{SV}^2 \rangle
+    =
+    \frac{2}{5} - \langle R_{SH}^2 \rangle.
 
-   \langle R_{SV}^2 \rangle
-   =
-   \frac{1}{4\pi}\,\pi\,\frac{14}{15}
-   =
-   \frac{7}{30},
-
-.. math::
-
-   \langle R_{SH}^2 \rangle
-   =
-   \frac{1}{4\pi}\,\pi\,\frac{2}{3}
-   =
-   \frac{1}{6}.
-
-Therefore, the RMS effective coefficients are
-
-.. math::
-
-   R_{SV}^{\mathrm{rms}}
-   =
-   \sqrt{\langle R_{SV}^2\rangle}
-   =
-   \sqrt{\frac{7}{30}}
-   \approx 0.483,
-
-.. math::
-
-   R_{SH}^{\mathrm{rms}}
-   =
-   \sqrt{\langle R_{SH}^2\rangle}
-   =
-   \sqrt{\frac{1}{6}}
-   \approx 0.408.
-
-As expected, the total S-wave mean-square coefficient is the sum of the two orthogonal transverse components:
-
-.. math::
-
-   \langle R_S^2\rangle
-   =
-   \langle R_{SV}^2\rangle + \langle R_{SH}^2\rangle
-   =
-   \frac{7}{30} + \frac{1}{6}
-   =
-   \frac{2}{5}.
-
-Hence
-
-.. math::
-
-   R_{S}^{\mathrm{rms}}
-   =
-   \sqrt{\langle R_S^2\rangle}
-   =
-   \sqrt{\frac{2}{5}}
-   \approx 0.63.
+For example, :math:`\langle R_{SH}^2 \rangle` is :math:`1/3` for horizontal slip on a vertical fault, and :math:`1/6` for a horizontal fault.
 
 .. note::
 
    Therefore, the commonly used value :math:`0.63` corresponds to the **combined S-wave amplitude**, not to SV alone and not to SH alone.
-   PyNetDesign uses fixed RMS constants :math:`R_P^{\mathrm{rms}}=\sqrt{4/15}`, :math:`R_{SV}^{\mathrm{rms}}=\sqrt{7/30}` for explicit SV, :math:`R_{SH}^{\mathrm{rms}}=\sqrt{1/6}` for explicit SH, and evaluates both S branches for composite ``S`` detectability.
+   For an unknown source mechanism, PyNetDesign uses the fixed RMS constants :math:`R_P^{\mathrm{rms}}=\sqrt{4/15}` and :math:`R_{SV}^{\mathrm{rms}}=R_{SH}^{\mathrm{rms}}=\sqrt{1/5}`, and evaluates both S branches for composite ``S`` detectability.
 
 ----
 

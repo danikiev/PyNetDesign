@@ -408,3 +408,67 @@ illustrates the P, SV and SH polarizations.
 
 ``plot_sensitivity_comparison`` draws several such sections side by side, with the same colors
 and one colorbar, for example to compare two networks.
+
+----
+
+.. _set_source_mechanism:
+
+Source mechanism
+================
+
+By default, the source mechanism of the events is unknown, and every receiver gets the
+average radiation over all orientations of the fault. If the mechanism is known, for example
+near a known fault or in a known stress field, set ``source_mechanism`` of
+:class:`~pynetdesign.modelling.classes.DetectionParameters`. It is a dictionary, and the
+names in it say what its numbers are. The four dictionaries in the table are the same normal
+fault:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 60 40
+
+   * - ``source_mechanism``
+     - Meaning
+   * - ``'unknown'`` or ``None``
+     - average over all orientations of the fault (default)
+   * - ``dict(strike=30, dip=60, rake=-90)``
+     - angles of a fault in degrees
+   * - ``dict(strike=30, dip=60, rake='normal')``
+     - the same, with the rake by its name: ``'normal'`` (-90), ``'reverse'`` (90),
+       ``'left-lateral'`` (0) or ``'right-lateral'`` (180)
+   * - ``dict(Mrr=-0.87, Mtt=0.22, Mpp=0.65, Mrt=-0.25, Mrp=-0.43, Mtp=0.38)``
+     - moment tensor in the axes up, south and east, as in the Global CMT catalogue
+   * - ``dict(Mnn=0.22, Mee=0.65, Mdd=-0.87, Mne=-0.38, Mnd=-0.25, Med=0.43)``
+     - moment tensor in the axes north, east and down
+
+The angles are those of :cite:t:`AkiRichards2002` (Figure 4.13):
+
+* The strike is the direction of the horizontal line in the fault, clockwise from the north
+  (the ``Y`` axis), with the fault dipping to the right of it.
+* The dip is the angle between the fault and the horizontal, from 0 to 90 degrees.
+* The rake is the direction in which the upper side of the fault moves, measured in the fault
+  from the strike. It is 90 degrees for a move straight up the fault.
+
+The order of the numbers is free, and a missing or unknown name gives an error that lists the
+valid names. Only the ratios of the tensor components count, because the magnitude of the
+event is the result.
+
+.. code-block:: python
+
+   mechanism = dict(strike=30, dip=60, rake='normal')
+   params = pndmod.classes.DetectionParameters(
+       min_SNR_p=2, min_SNR_s=2, min_stations_p=3, min_stations_s=3,
+       source_mechanism=mechanism)
+
+:func:`~pynetdesign.visualization.mechanism.plot_source_mechanism` draws the mechanism as a
+beach ball, to check the input. With an event and a geometry, it also shows the directions in
+which the waves leave the event towards the receivers. A receiver near a line of the beach
+ball, a nodal plane, needs a larger event.
+
+.. code-block:: python
+
+   _ = pndvis.mechanism.plot_source_mechanism(
+       mechanism, event_coords=[0.0, 0.0, 2600.0], geometry_df=geometry_df)
+
+See Section :ref:`radiation_pattern` of the methodology and example
+:ref:`sphx_glr_examples_15_1_ms_homo_test_15.py`.

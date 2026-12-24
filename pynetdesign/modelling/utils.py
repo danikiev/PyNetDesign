@@ -4,7 +4,7 @@ import inspect
 from fractions import Fraction
 from functools import lru_cache
 from math import gcd
-from numbers import Number
+from numbers import Number, Real
 from pathlib import Path
 from typing import Callable, Union, Optional
 import warnings
@@ -18,14 +18,22 @@ VALID_DETECTION_PHASES = ("P", "S", "P and S", "P or S")
 VALID_GD_MODES = ("single", "any", "all")
 VALID_FS_FACTORS = ("constant", "plane_wave")
 
-# Root-mean-square radiation-pattern magnitudes over the focal sphere of a
-# double-couple source, after Boore and Boatwright (1984) and Hallo and Eisner
-# (2013). Note that the frequently quoted value sqrt(2/5) ~ 0.63 is the combined
-# S-wave magnitude, since <R_SV^2> + <R_SH^2> = 2/5, and therefore does not apply
-# to SV or SH individually.
+# Root-mean-square radiation-pattern magnitudes of a double-couple source over all
+# orientations of the fault, the averages of an unknown source mechanism. Note that the
+# frequently quoted value sqrt(2/5) ~ 0.63 is the combined S-wave magnitude, since
+# <R_SV^2> + <R_SH^2> = 2/5, and therefore does not apply to SV or SH individually.
 RAD_PATTERN_P_DEFAULT = float(np.sqrt(4.0 / 15.0))    # approx 0.516
-RAD_PATTERN_SV_DEFAULT = float(np.sqrt(7.0 / 30.0))   # approx 0.483
-RAD_PATTERN_SH_DEFAULT = float(np.sqrt(1.0 / 6.0))    # approx 0.408
+RAD_PATTERN_SV_DEFAULT = float(np.sqrt(1.0 / 5.0))    # approx 0.447
+RAD_PATTERN_SH_DEFAULT = float(np.sqrt(1.0 / 5.0))    # approx 0.447
+
+# Rakes (degrees) of a fault that source_mechanism also accepts by their names, and the
+# names of the numbers of a source mechanism: the angles of a fault, or the components of
+# a moment tensor in the axes north, east and down, or up (r), south (t) and east (p), see
+# source_moment_tensor
+RAKES = {"normal": -90.0, "reverse": 90.0, "left-lateral": 0.0, "right-lateral": 180.0}
+_FAULT_ANGLES = ("strike", "dip", "rake")
+_TENSOR_NORTH_EAST_DOWN = ("Mnn", "Mee", "Mdd", "Mne", "Mnd", "Med")
+_TENSOR_UP_SOUTH_EAST = ("Mrr", "Mtt", "Mpp", "Mrt", "Mrp", "Mtp")
 
 # Grid of the table of the gauge response of a DAS channel, x = f_c t* and
 # y = L_g s / t*, and the file of the table, see das_record_response. The file also
@@ -237,16 +245,15 @@ def normalize_fs_factor(fs_factor: str = None) -> str:
 
 def phase_radiation_pattern(phase: str) -> float:
     r"""
-    Return the root-mean-square radiation-pattern magnitude of a phase.
+    Return the root-mean-square radiation-pattern magnitude of a phase for an unknown
+    source mechanism.
 
-    The values are averages over the focal sphere of a double-couple source
-    :cite:p:`BooreBoatwright1984`, as used for microseismicity with random source
-    orientations :cite:p:`HalloEisner2013`:
+    The values are averages of a double-couple source over all orientations of the fault
+    (Section :ref:`derivation_radiation_pattern` of the methodology):
 
     .. math::
-        R_P = \sqrt{4/15} \approx 0.52, \quad
-        R_{SV} = \sqrt{7/30} \approx 0.48, \quad
-        R_{SH} = \sqrt{1/6} \approx 0.41.
+        R_P = \sqrt{4/15} \approx 0.516, \quad
+        R_{SV} = R_{SH} = \sqrt{1/5} \approx 0.447.
 
     Parameters
     ----------
@@ -330,6 +337,132 @@ def resolve_radiation_pattern(phase: str,
     if not 0 < value <= 1:
         raise ValueError(f"Invalid radiation pattern factor for {phase}: {value}.")
     return value
+
+
+def source_moment_tensor(source_mechanism: Union[str, dict] = "unknown") -> Optional[np.ndarray]:
+    r"""
+    Moment tensor of a source mechanism, divided by its scalar moment.
+
+    Parameters
+    ----------
+    source_mechanism : :obj:`str` or :obj:`dict`, optional, default: 'unknown'
+        ``'unknown'`` or ``None`` for an unknown mechanism, or a dictionary with the numbers
+        of a known one, in any order. Their names say what they are:
+
+        - ``strike``, ``dip`` and ``rake``: angles of a fault in degrees, as in
+          :cite:t:`AkiRichards2002` (Figure 4.13). The strike is measured clockwise from the
+          north, so that the fault dips to the right of it. The rake is the angle in the
+          fault from the strike to the slip of the upper side. It can also be a name:
+          ``'normal'`` (-90), ``'reverse'`` (90), ``'left-lateral'`` (0) or
+          ``'right-lateral'`` (180).
+        - ``Mrr``, ``Mtt``, ``Mpp``, ``Mrt``, ``Mrp`` and ``Mtp``: components of a moment
+          tensor in the axes up, south and east, as in the Global CMT catalogue.
+        - ``Mnn``, ``Mee``, ``Mdd``, ``Mne``, ``Mnd`` and ``Med``: components of a moment
+          tensor in the axes north, east and down.
+
+        Only the ratios of the tensor components count, so their unit is free. The tensor need
+        not be that of a fault: it can also be an explosion or an opening crack.
+
+    Returns
+    -------
+    tensor : :obj:`numpy.ndarray` or None
+        Moment tensor in the axes X (east), Y (north) and Z (down), of shape (3, 3), divided
+        by its scalar moment :math:`M_0 = \sqrt{\sum_{ij} M_{ij}^2 / 2}`
+        :cite:p:`SilverJordan1982`. None for an unknown mechanism.
+
+    Raises
+    ------
+    ValueError
+        If names are missing or unknown, a number is not finite, the dip is not from 0 to 90
+        degrees, or all components of the tensor are zero.
+    """
+    if source_mechanism is None:
+        return None
+    if isinstance(source_mechanism, str) and source_mechanism.strip().lower() == "unknown":
+        return None
+    names = set(source_mechanism) if isinstance(source_mechanism, dict) else None
+    if names not in (set(_FAULT_ANGLES), set(_TENSOR_NORTH_EAST_DOWN), set(_TENSOR_UP_SOUTH_EAST)):
+        raise ValueError(
+            f"Invalid source_mechanism {source_mechanism!r}. It must be 'unknown' or a dictionary with all the names "
+            f"of one of these groups: {', '.join(_FAULT_ANGLES)} (angles of a fault in degrees); "
+            f"{', '.join(_TENSOR_UP_SOUTH_EAST)} (moment tensor in the axes up, south and east); "
+            f"{', '.join(_TENSOR_NORTH_EAST_DOWN)} (moment tensor in the axes north, east and down).")
+
+    values = dict(source_mechanism)
+    if isinstance(values.get("rake"), str):
+        if values["rake"].strip().lower() not in RAKES:
+            raise ValueError(f"Invalid rake {values['rake']!r} of source_mechanism. It must be an angle in degrees or "
+                             f"one of {tuple(RAKES)}.")
+        values["rake"] = RAKES[values["rake"].strip().lower()]
+    for name, value in values.items():
+        if not isinstance(value, Real) or not np.isfinite(value):
+            raise ValueError(f"Invalid {name} {value!r} of source_mechanism. It must be a finite number.")
+
+    if "strike" in values:
+        if not 0 <= values["dip"] <= 90:
+            raise ValueError(f"Invalid dip {values['dip']!r} of source_mechanism. It must be from 0 to 90 degrees.")
+        # Unit vectors of the slip of the upper side and of the normal of the fault (Aki and
+        # Richards, 2002, Eq. 4.88)
+        strike, dip, rake = np.radians([values[name] for name in _FAULT_ANGLES])
+        slip = np.array([np.cos(rake) * np.sin(strike) - np.cos(dip) * np.sin(rake) * np.cos(strike),
+                         np.cos(rake) * np.cos(strike) + np.cos(dip) * np.sin(rake) * np.sin(strike),
+                         -np.sin(dip) * np.sin(rake)])
+        normal = np.array([np.sin(dip) * np.cos(strike), -np.sin(dip) * np.sin(strike), -np.cos(dip)])
+        tensor = np.outer(slip, normal) + np.outer(normal, slip)
+    else:
+        if "Mrr" in values:
+            # Axes up, south and east to north, east and down (Aki and Richards, 2002, Box 4.4)
+            values = {"Mnn": values["Mtt"], "Mee": values["Mpp"], "Mdd": values["Mrr"],
+                      "Mne": -values["Mtp"], "Mnd": values["Mrt"], "Med": -values["Mrp"]}
+        tensor = np.array([[values["Mee"], values["Mne"], values["Med"]],
+                           [values["Mne"], values["Mnn"], values["Mnd"]],
+                           [values["Med"], values["Mnd"], values["Mdd"]]], dtype=float)
+        if not tensor.any():
+            raise ValueError("Invalid source_mechanism: all components of the moment tensor are zero.")
+        tensor = tensor / np.abs(tensor).max()
+    return tensor / np.sqrt(0.5 * np.sum(tensor**2))
+
+
+def source_radiation(source_mechanism: Union[str, dict],
+                     station_coords: np.ndarray,
+                     grid_coords: np.ndarray,
+                     phases=("P", "SV", "SH")) -> dict:
+    r"""
+    Radiation-pattern magnitudes :math:`|R|` of a source mechanism for events at the grid
+    points and every receiver (Section :ref:`radiation_pattern` of the methodology).
+
+    Parameters
+    ----------
+    source_mechanism : :obj:`str` or :obj:`dict`
+        Source mechanism, see :func:`source_moment_tensor`.
+    station_coords : :obj:`numpy.ndarray`
+        Array of station coordinates [[xr1, yr1, zr1], [xr2, yr2, zr2], ...]
+    grid_coords : :obj:`numpy.ndarray`
+        Array of grid coordinates [[xs1, ys1, zs1], [xs2, ys2, zs2], ...]
+    phases : sequence of :obj:`str`, optional, default: ``("P", "SV", "SH")``
+        Phases, drawn from 'P', 'SV' and 'SH'.
+
+    Returns
+    -------
+    radiation : :obj:`dict`
+        Radiation-pattern magnitude of each phase. For a known mechanism, an array of shape
+        (n_grid_points, n_stations) with the value in the direction of the straight ray from
+        the event to the receiver, NaN for a receiver on a nodal plane, which cannot record
+        the phase. For an unknown mechanism, the average of the phase over all orientations of
+        the fault (:func:`phase_radiation_pattern`).
+    """
+    tensor = source_moment_tensor(source_mechanism)
+    if tensor is None:
+        return {phase: phase_radiation_pattern(phase) for phase in phases}
+
+    rays = np.atleast_2d(station_coords)[np.newaxis, :, :] - np.atleast_2d(grid_coords)[:, np.newaxis, :]
+    rays = _unit_vectors(rays)
+    radiation = {}
+    for phase in phases:
+        factor = np.abs(np.sum((_polarization_vectors(rays, phase) @ tensor) * rays, axis=-1))
+        factor[np.isclose(factor, 0.0)] = np.nan
+        radiation[phase] = factor
+    return radiation
 
 def calculate_Mw(M0):
     r"""

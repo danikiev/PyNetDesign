@@ -114,6 +114,7 @@ def _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wav
                                                     fs_level=params.fs_level,
                                                     fs_deviation=params.fs_deviation,
                                                     fs_factor=params.fs_factor,
+                                                    source_mechanism=params.source_mechanism,
                                                     return_stations=True,
                                                     strict_nan_check=strict_nan_check)
 

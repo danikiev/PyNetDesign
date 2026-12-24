@@ -1,0 +1,2 @@
+Depth(m) Vp(m/s) Vp/Vs Qp Qs density(kg/m^3) Ep(anisotropy) Dt(anisotropy) Gm(anisotropy)
+0		4300	1.73	100	50	2600	0.0	0.0	0.0

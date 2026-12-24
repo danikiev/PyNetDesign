@@ -32,7 +32,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                          amps_type: str = None,
                          stress_drop: float = None,
                          detection_phases: str = None,
-                         fs_factor: str = 'constant'):
+                         fs_factor: str = 'constant',
+                         source_mechanism: Union[str, dict] = 'unknown'):
 
     r"""
     Computes magnitude sensitivity - the minimum moment magnitude (Mw) of a microseismic event
@@ -78,9 +79,8 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         If ``None``, the root-mean-square value :math:`\sqrt{4/15} \approx 0.52` is used.
     rad_pattern_s : :obj:`float`, optional
         Override of the radiation pattern factor applied to both S phases.
-        If ``None``, the root-mean-square values :math:`\sqrt{7/30} \approx 0.48` for SV
-        and :math:`\sqrt{1/6} \approx 0.41` for SH are used. Pass 0.63 to reproduce
-        results computed with the combined S-wave value.
+        If ``None``, the root-mean-square value :math:`\sqrt{1/5} \approx 0.447` is used for
+        SV and SH. Pass 0.63 to reproduce results computed with the combined S-wave value.
     rad_patterns : :obj:`dict`, optional
         Per-phase overrides of the radiation pattern factor, e.g. ``{'SV': 0.63}``.
         Takes precedence over ``rad_pattern_p`` and ``rad_pattern_s``.
@@ -142,6 +142,15 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
         used; see Section :ref:`free_surface_boundary_condition` of the methodology.
         This option is experimental and may change in a later release.
+    source_mechanism : :obj:`str` or :obj:`dict`, optional, default: 'unknown'
+        Source mechanism of the events: 'unknown' (also ``None``), with the average radiation
+        of each phase over all orientations of the fault, or a dictionary with the ``strike``,
+        ``dip`` and ``rake`` of a fault or the components of a moment tensor
+        (:func:`~pynetdesign.modelling.utils.source_moment_tensor`). With a known mechanism,
+        each station gets the radiation in the direction of its ray at the event, and a station
+        on a nodal plane does not record the phase; see Section :ref:`radiation_pattern` of the
+        methodology. It cannot be given together with ``rad_pattern_p``, ``rad_pattern_s`` or
+        ``rad_patterns``.
 
     Returns
     -------
@@ -165,6 +174,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         if density, wave velocity or attenuation factor is not positive
     ValueError :
         if radiation pattern factor for P or S wave is less or equal to 0 or higher than 1
+    ValueError :
+        if source_mechanism is not valid, or if a known mechanism is given together with
+        radiation pattern factors
     ValueError :
         if number of minimal measurable amplitudes does not match number of stations
     ValueError :
@@ -235,6 +247,19 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     if fs_mode not in ('auto', 'on', 'off'):
         raise ValueError("Free surface mode must be 'auto', 'on' or 'off'")
     fs_factor = normalize_fs_factor(fs_factor)
+
+    # Radiation factors of the phases: averages, or those of a known source mechanism for
+    # each pair of a grid point and a station
+    if source_moment_tensor(source_mechanism) is None:
+        radiation = {phase: resolve_radiation_pattern(phase,
+                                                      rad_pattern_p=rad_pattern_p,
+                                                      rad_pattern_s=rad_pattern_s,
+                                                      rad_patterns=rad_patterns) for phase in phases}
+    elif rad_pattern_p is not None or rad_pattern_s is not None or rad_patterns:
+        raise ValueError("Give either source_mechanism or radiation pattern factors (rad_pattern_p, rad_pattern_s, "
+                         "rad_patterns), not both")
+    else:
+        radiation = source_radiation(source_mechanism, station_coords, grid_coords, phases)
 
     # Retrieve medium parameters
     density = velocity_df.at[0,'Rho']
@@ -321,10 +346,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
             return calculate_M0(density=density,
                                 v=v,
                                 Q=Q,
-                                rad_pattern=resolve_radiation_pattern(phase,
-                                                                      rad_pattern_p=rad_pattern_p,
-                                                                      rad_pattern_s=rad_pattern_s,
-                                                                      rad_patterns=rad_patterns),
+                                rad_pattern=radiation[phase],
                                 r=distances,
                                 amps = min_amps * directionality[phase] / fs_coef(phase, fcorner),
                                 f=f,
@@ -439,7 +461,7 @@ def calculate_fpeak(v: float,
 def calculate_M0(density: float,
                  v: float,
                  Q: float,
-                 rad_pattern: float,
+                 rad_pattern: Union[float, np.ndarray],
                  r: Optional[Union[float, np.ndarray]],
                  amps: Optional[Union[float, np.ndarray]],
                  f: float = None,
@@ -483,8 +505,9 @@ def calculate_M0(density: float,
         Wave velocity (m/s)
     Q : :obj:`float`
         Attenuation factor
-    rad_pattern : :obj:`float`
-        Radiation pattern factor
+    rad_pattern : :obj:`float` or :obj:`numpy.ndarray`
+        Radiation pattern factor, one value or an array of the shape of ``r``, such as that of a
+        source mechanism (:func:`~pynetdesign.modelling.utils.source_radiation`)
     r : :obj:`float` or :obj:`numpy.ndarray`
         Distance(s) from the source (m)
     amps : :obj:`float` or :obj:`numpy.ndarray`

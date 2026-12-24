@@ -126,6 +126,8 @@ Wave modes and radiation patterns
    wave_mode_s_phases
    phase_radiation_pattern
    resolve_radiation_pattern
+   source_moment_tensor
+   source_radiation
 
 Magnitudes and amplitudes
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -213,6 +215,18 @@ Sensitivity
 
    plot_sensitivity_slice
    plot_sensitivity_comparison
+
+.. _mechanism:
+
+Source mechanism
+----------------
+
+.. currentmodule:: pynetdesign.visualization.mechanism
+
+.. autosummary::
+   :toctree: generated/
+
+   plot_source_mechanism
 
 .. _utils_visualization:
 

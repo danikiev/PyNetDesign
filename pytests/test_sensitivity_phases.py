@@ -101,7 +101,7 @@ class TestRadiationPatternOverride:
     def test_combined_s_override_shifts_by_a_known_amount(self):
         """Passing 0.63, the combined S value, reproduces results computed with
         that convention. Since M0 is inversely proportional to R, the shift is
-        2/3*log10(0.63 / sqrt(7/30))."""
+        2/3*log10(0.63 / sqrt(1/5))."""
         geom = das_geometry()
         default = run(geom, 'SV', fs_mode='off')
         overridden = run(geom, 'SV', fs_mode='off', rad_pattern_s=0.63)
@@ -109,7 +109,7 @@ class TestRadiationPatternOverride:
         finite = np.isfinite(default) & np.isfinite(overridden)
         np.testing.assert_allclose(overridden[finite] - default[finite],
                                    expected, rtol=1e-10)
-        assert expected == pytest.approx(-0.0769, abs=1e-4)
+        assert expected == pytest.approx(-0.0992, abs=1e-4)
 
     def test_p_override_shifts_p_only(self):
         geom = das_geometry()
@@ -126,6 +126,16 @@ class TestRadiationPatternOverride:
         a = run(geom, 'SV', fs_mode='off', rad_pattern_s=0.63)
         b = run(geom, 'SV', fs_mode='off', rad_patterns={'SV': 0.63})
         np.testing.assert_allclose(a, b, rtol=1e-12)
+
+    def test_the_averages_before_31_are_still_possible(self):
+        """Up to v1.1.0, SV had sqrt(7/30) and SH had sqrt(1/6), those of a horizontal fault: SV is now 0.022 higher and
+        SH 0.026 lower."""
+        geom = surface_geometry()
+        before = {'SV': np.sqrt(7 / 30), 'SH': np.sqrt(1 / 6)}
+        for phase, change in (('SV', 0.0223), ('SH', -0.0264)):
+            now = run(geom, phase, fs_mode='off')
+            np.testing.assert_allclose(now - run(geom, phase, fs_mode='off', rad_patterns=before), change, atol=1e-4)
+        np.testing.assert_array_equal(run(geom, 'P', fs_mode='off'), run(geom, 'P', fs_mode='off', rad_patterns=before))
 
 
 class TestFreeSurfaceEffect:

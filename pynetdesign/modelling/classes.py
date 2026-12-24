@@ -1,7 +1,9 @@
+from typing import Union
+
 import numpy as np
 
 from pynetdesign.modelling.utils import (check_stress_drop, normalize_detection_phases, normalize_fs_factor,
-                                         normalize_gd_mode)
+                                         normalize_gd_mode, source_moment_tensor)
 
 # Detection modes for the free surface correction
 VALID_FS_MODES = ('auto', 'on', 'off')
@@ -110,6 +112,17 @@ class DetectionParameters:
         ``'plane_wave'``, every receiver gets the factor of a plane wave with the pulse of
         the event, for its depth and the angle of incidence, and ``fs_deviation`` is not
         used. This option is experimental and may change in a later release.
+    source_mechanism : :obj:`str` or :obj:`dict`, optional, default: ``'unknown'``
+        Source mechanism of the events (Section :ref:`radiation_pattern` of the
+        methodology). With ``'unknown'`` (also ``None``), every receiver gets the average
+        radiation over all orientations of the fault. A known mechanism is a dictionary
+        whose names say what its numbers are: the angles ``strike``, ``dip`` and ``rake`` of
+        a fault in degrees (the rake also as ``'normal'``, ``'reverse'``, ``'left-lateral'``
+        or ``'right-lateral'``), or a moment tensor with the components ``Mrr``, ``Mtt``,
+        ``Mpp``, ``Mrt``, ``Mrp`` and ``Mtp`` (up, south, east) or ``Mnn``, ``Mee``, ``Mdd``,
+        ``Mne``, ``Mnd`` and ``Med`` (north, east, down); see
+        :func:`~pynetdesign.modelling.utils.source_moment_tensor`. Every receiver then gets
+        the radiation in the direction of its ray at the event.
 
     Notes
     -----
@@ -138,7 +151,8 @@ class DetectionParameters:
                  stress_drop: float=None,
                  detection_phases: str=None,
                  gd_mode: str='single',
-                 fs_factor: str='constant'):
+                 fs_factor: str='constant',
+                 source_mechanism: Union[str, dict]='unknown'):
 
         self.min_SNR_p = min_SNR_p
         self.min_SNR_s = min_SNR_s
@@ -156,6 +170,7 @@ class DetectionParameters:
         self.detection_phases = detection_phases
         self.gd_mode = gd_mode
         self.fs_factor = fs_factor
+        self.source_mechanism = source_mechanism
 
     def validate(self):
 
@@ -222,3 +237,7 @@ class DetectionParameters:
         self.gd_mode = normalize_gd_mode(self.gd_mode)
 
         self.fs_factor = normalize_fs_factor(self.fs_factor)
+
+        # Source mechanism: unknown, the angles of a fault or a moment tensor
+        if source_moment_tensor(self.source_mechanism) is None:
+            self.source_mechanism = 'unknown'

@@ -1,0 +1,5 @@
+Name Northing(m) Easting(m) Elevation(m) NoiseLevel(m/s)
+A	2800	0	0	1.00E-07
+B	0	0	0	1.00E-07
+C	-1700	-2600	0	1.00E-07
+D	-1700	2600	0	1.00E-07
