@@ -50,7 +50,7 @@ version such as `1.0.1.dev3+g1a2b3c4`.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `pytest.yml` | push / PR on `main`, `dev` | Runs `pytest pytests/` on Python 3.10-3.15 |
+| `pytest.yml` | push / PR on `main`, `dev` | Runs `pytest pytests/` on Python 3.10-3.15, and the DAS tests on a wheel built from a source archive |
 | `validate-zenodo.yml` | push / PR on `main`, `dev`; reusable | Validates `.zenodo.json` against the Zenodo schema |
 | `validate-tag.yml` | reusable only | Enforces strict semver and that the tag is contained in `main` |
 | `release-on-published.yml` | GitHub Release `published` | Validates the tag, validates the Zenodo metadata, then builds and checks the distributions |

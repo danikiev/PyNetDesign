@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compute_free_surface_coefficients` returns a dictionary with the coefficients of the P, SV and SH waves instead of a pair of arrays for P and S (#20)
 - `pyproject.toml` declares `requires-python = ">=3.10"` without the upper limit `<3.13`, so PyNetDesign also installs on Python 3.13, 3.14 and 3.15, and the tests run on Python 3.10 to 3.15
 - examples 2 to 6 and 8 to 10 use the peak frequency of each arrival instead of the fixed frequency of 10 Hz, as examples 1 and 7 already did, so that they can also run with `stress_drop` (#17). Their detectable magnitudes change by -0.47 to +0.26: the peak frequency is above 10 Hz close to the receivers and below it far from them
+- `pyproject.toml` requires `matplotlib>=3.7` and `pandas>=1.5` (#39). The colorbar of `plot_sensitivity_slice` and the writer of `save_geometry` already needed these versions
 - the `docs` extra requires Sphinx 9.1.1 or newer, and with it Python 3.12 or newer. This version builds the tables of the PDF with the June 2026 LaTeX release ([sphinx-doc/sphinx#14465](https://github.com/sphinx-doc/sphinx/issues/14465)), so `conf.py` no longer contains a workaround
 - the formulas on the documentation pages no longer get the speech data that MathJax 4 prepares for each of them by default, so the methodology page with its 350 formulas is ready after about 2 s instead of 10 s. Screen readers get the formulas as hidden MathML
 - the reference list at the end of the PDF documentation is titled References, as on the web pages
@@ -65,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `clb_range` accepts the integers of numpy (#36)
 - `plt_style='imshow'` of `plot_sensitivity_slice` and `plot_sensitivity_comparison` shows each magnitude at its node also if the steps of a coordinate vector are uneven (#38). All cells had the same size, so a map with nodes at the depths of 50, 100, 200, 400, 800 and 1600 m showed the magnitude of 200 m at 800 m. Maps with even steps do not change
 - `plot_stations_view` shows a vertical cable or a line of stations without grid points (#38). The margin of the axes was 10 % of the range of the coordinate, which is zero there, so the figure was empty
+- a source archive of GitHub or Zenodo, which has no git data, can be installed and computes DAS cases (#39). The build stopped because the version was unknown, and with a version set by hand, the package lacked the table of the gauge response, so every run with a DAS cable stopped with a `FileNotFoundError`
 
 ## [v1.1.0] - 2026-10-12
 

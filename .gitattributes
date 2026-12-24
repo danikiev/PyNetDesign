@@ -1,0 +1,2 @@
+# setuptools_scm reads the version of a source archive from this file
+.git_archival.txt  export-subst

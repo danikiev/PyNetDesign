@@ -33,3 +33,32 @@ jobs:
     - name: Test with pytest
       run: |
         pytest pytests/
+
+  source-archive:
+    # The source archives of GitHub and Zenodo have no git data. Their wheel needs the version
+    # from .git_archival.txt and the data files from pyproject.toml
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+        fetch-tags: true
+
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.14"
+
+    - name: Install a wheel built from a source archive
+      run: |
+        mkdir "$RUNNER_TEMP/archive"
+        git archive HEAD | tar -x -C "$RUNNER_TEMP/archive"
+        pip wheel "$RUNNER_TEMP/archive" --no-deps --wheel-dir "$RUNNER_TEMP/wheel"
+        pip install pytest "$RUNNER_TEMP"/wheel/*.whl
+
+    - name: Test the DAS cases of this wheel outside the repository
+      run: |
+        cp pytests/test_das_strain_response.py "$RUNNER_TEMP"
+        cd "$RUNNER_TEMP"
+        pytest test_das_strain_response.py

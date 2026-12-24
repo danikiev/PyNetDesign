@@ -36,9 +36,9 @@ The runtime dependencies are declared in ``pyproject.toml`` and installed by ``p
    * - `numpy <https://numpy.org/>`_
      - vectorized numerical core
    * - `pandas <https://pandas.pydata.org/>`_
-     - geometry and velocity model tables, and their metadata
+     - geometry and velocity model tables, and their metadata; version 1.5 or newer
    * - `matplotlib <https://matplotlib.org/>`_
-     - plotting
+     - plotting; version 3.7 or newer
    * - `cmcrameri <https://pypi.org/project/cmcrameri/>`_
      - perceptually uniform scientific colour maps
    * - `numba <https://numba.pydata.org/>`_

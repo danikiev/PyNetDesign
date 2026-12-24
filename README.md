@@ -26,8 +26,8 @@ PyNetDesign works with `python` >= 3.10 and requires [`pip`](https://pypi.org/pr
 The runtime dependencies are declared in `pyproject.toml`:
 
 - [`numpy`](https://www.numpy.org/)
-- [`pandas`](https://pandas.pydata.org/)
-- [`matplotlib`](https://matplotlib.org/)
+- [`pandas`](https://pandas.pydata.org/) >= 1.5
+- [`matplotlib`](https://matplotlib.org/) >= 3.7
 - [`cmcrameri`](https://pypi.org/project/cmcrameri/)
 - [`numba`](https://numba.pydata.org/)
 
