@@ -73,7 +73,8 @@ class DetectionParameters:
         ``fs_deviation`` of the free surface level, or according to the ``Surface``
         column of the geometry when present.
     fs_level : :obj:`float`, optional, default: ``None`` (0.0)
-        Level of the free surface in metres above the reference level.
+        Level of the free surface in metres above the reference level, which is the
+        elevation of the ground. Grid points above it get no magnitude.
     fs_deviation : :obj:`float`, optional, default: ``None`` (1.0)
         Permitted deviation from the free surface level in metres. A DAS channel
         is on the free surface only if its cable stays within this deviation over

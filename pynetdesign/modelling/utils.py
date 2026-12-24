@@ -1583,6 +1583,58 @@ def _free_surface_depth_weights(station_coords: np.ndarray,
     return weights
 
 
+def warn_free_surface_level(grid_coords: np.ndarray,
+                            geometry_df: pd.DataFrame,
+                            fs_mode: str = 'auto',
+                            fs_level: float = 0.0,
+                            fs_deviation: float = 1.0,
+                            fs_factor: str = 'constant'):
+    r"""
+    Warn if the level of the free surface does not fit the receivers.
+
+    A receiver above ``fs_level`` shows that the ground is higher than this level, as for
+    a network at an elevation of 1000 m with the default level of 0. The grid points
+    between them then count as points in the air and get no magnitude, and with
+    ``fs_factor='constant'`` the receivers above the level get no free-surface factor. A
+    :obj:`UserWarning` names these effects and the smallest value that ``fs_level`` needs.
+    Another one is issued if ``fs_mode='on'`` finds no receiver at the free surface.
+    Nothing else changes.
+
+    Parameters
+    ----------
+    grid_coords : :obj:`numpy.ndarray`
+        Array of grid coordinates [[xs1, ys1, zs1], [xs2, ys2, zs2], ...]
+    geometry_df : :obj:`pandas.DataFrame`
+        Geometry of the network, single or combined.
+    fs_mode, fs_level, fs_deviation, fs_factor
+        Parameters of the free surface, see :func:`compute_free_surface_coefficients`.
+    """
+    station_coords = geometry_df[['X', 'Y', 'Z']].to_numpy()
+    depths, grid_depths, fs_depth = station_coords[:, 2], np.atleast_2d(grid_coords)[:, 2], -fs_level
+    constant_factor = fs_mode != 'off' and fs_factor == 'constant'
+
+    effects = []
+    in_the_ground = (grid_depths < fs_depth) & (grid_depths >= depths.min())
+    if in_the_ground.any():
+        effects.append(f"{np.count_nonzero(in_the_ground)} of {len(grid_depths)} grid points count as points in the "
+                       "air and get no magnitude")
+    without_factor = constant_factor & (depths < fs_depth - fs_deviation)
+    if fs_mode == 'auto' and 'Surface' in geometry_df.columns:
+        without_factor &= geometry_df['Surface'].isna().to_numpy()
+    if without_factor.any():
+        effects.append(f"{np.count_nonzero(without_factor)} of {len(depths)} receivers get no free-surface factor")
+
+    if effects:
+        elevation = 0.0 - depths.min()
+        warnings.warn(f"The highest receiver is at an elevation of {elevation:g} m, above the free surface level "
+                      f"(fs_level = {fs_level:g} m): {', and '.join(effects)}. Set fs_level to the elevation of the "
+                      f"ground, at least {elevation:g} m.", UserWarning, stacklevel=3)
+    elif (constant_factor and fs_mode == 'on'
+          and not _free_surface_depth_weights(station_coords, geometry_df, fs_depth, fs_deviation).any()):
+        warnings.warn("fs_mode='on' changes nothing, because no receiver is at the free surface "
+                      f"(fs_level = {fs_level:g} m).", UserWarning, stacklevel=3)
+
+
 def _free_surface_receivers(station_coords: np.ndarray, geometry_df: Optional[pd.DataFrame], amps_type: Optional[str]):
     r"""
     What each receiver records, for :func:`free_surface_pulse_factors`.

@@ -237,6 +237,12 @@ present, or neither.
    ``Z = 500``. The writer reverses this, so a round trip through
    :func:`~pynetdesign.modelling.io.save_geometry` is lossless.
 
+If the ground is not at an elevation of 0 m, set ``fs_level`` of
+:class:`~pynetdesign.modelling.classes.DetectionParameters` to its elevation, for example
+``fs_level=1000`` for a network on a plateau at 1000 m. Grid points above this level are
+points in the air and get no magnitude, and the free surface amplifies the waves only at
+the receivers on this level. A run warns if a receiver is above it.
+
 Distance units
 ^^^^^^^^^^^^^^
 

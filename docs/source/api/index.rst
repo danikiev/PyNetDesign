@@ -155,6 +155,7 @@ Detectability and receiver response
    check_min_stations
    normalize_fs_factor
    compute_free_surface_coefficients
+   warn_free_surface_level
    free_surface_pulse_factors
    get_phase_station_directionality
    das_gauge_lengths

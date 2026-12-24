@@ -48,6 +48,11 @@ def get_mag_sensitivity_local(grid_coords: np.ndarray,
         if strict_nan_check is True and a station has no magnitude (NaN) for a phase of
         ``wave_mode``; with 'S' and 'PS', a station needs only one of SV and SH
     """
+    # Validate parameters
+    params.validate()
+    warn_free_surface_level(grid_coords, geometry_df, params.fs_mode, params.fs_level, params.fs_deviation,
+                            params.fs_factor)
+
     Mw_min_stations = _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wave_mode,
                                                 strict_nan_check)
 
@@ -64,12 +69,9 @@ def get_mag_sensitivity_local(grid_coords: np.ndarray,
 def _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wave_mode, strict_nan_check):
     r"""
     Minimum moment magnitudes of the individual stations, as :func:`get_mag_sensitivity_local`
-    gives them, but without its check for NaN: a station that cannot record a phase has none,
-    also where the network detects the event.
+    gives them for valid parameters, but without its check for NaN: a station that cannot
+    record a phase has none, also where the network detects the event.
     """
-    # Validate parameters
-    params.validate()
-
     # Get gauge length if exists
     gauge_length = geometry_df.attrs.get('gauge_length', None)
 
@@ -174,6 +176,11 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
                       geometry_df=geometry_df,
                       gd_mode=gd_mode,
                       detection_phases=detection_phases)
+
+    # Validate parameters
+    params.validate()
+    warn_free_surface_level(grid_coords, geometry_df, params.fs_mode, params.fs_level, params.fs_deviation,
+                            params.fs_factor)
 
     # Check if it is a combined geometry or not
     if is_combined_geometry(geometry_df):
