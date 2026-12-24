@@ -201,7 +201,11 @@ and a DAS cable declares its gauge length in the header:
    0           0          -2          1.95E-09
 
 Required columns are a northing or latitude, an easting or longitude, an elevation and a
-noise level. Optional columns are:
+noise level. Every row must have one value for each column of the header, ``NaN`` for a
+missing one, and the encoding of the file is UTF-8. A noise level must be positive;
+``NaN`` marks a receiver that records nothing, for example a dead channel of a DAS cable.
+The rows of a DAS cable can repeat the value of the gauge length below ``GaugeLength``,
+which can stand at any place of the header. Optional columns are:
 
 .. list-table::
    :header-rows: 1
@@ -210,7 +214,7 @@ noise level. Optional columns are:
    * - Column
      - Meaning
    * - ``Name``
-     - receiver label, used in plots
+     - receiver label, used in plots; without spaces
    * - ``Surface``
      - weight in [0, 1] marking receivers at the free surface; a fractional value blends
        between no amplification and full amplification
@@ -234,8 +238,8 @@ Distance units
 ^^^^^^^^^^^^^^
 
 Coordinate columns and the gauge length accept a unit in parentheses and are converted to
-metres: ``m``, ``km``, ``cm``, ``mm``, ``ft`` and ``in``. All coordinate columns of one
-file must use the same unit.
+metres: ``m``, ``km``, ``cm``, ``mm``, ``ft`` and ``in``. Other units give an error. All
+coordinate columns of one file must use the same unit.
 
 Amplitude units
 ^^^^^^^^^^^^^^^

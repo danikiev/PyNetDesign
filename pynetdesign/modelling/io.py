@@ -2,6 +2,8 @@ import numpy as np
 import pandas as pd
 import re
 import copy
+import warnings
+from io import StringIO
 from os import PathLike
 from typing import List, Dict, Union
 
@@ -305,6 +307,8 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     are optional.
     The resulting DataFrame has columns renamed and units converted as necessary.
     If header has 'GaugeLength=', the appropriate gauge length is read and stored in the attributes.
+    Every row must have one value for each column of the header, ``NaN`` for a missing one, so a
+    name must not be empty or contain spaces.
 
     Parameters
     ----------
@@ -338,14 +342,18 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     ValueError :
         If required columns are missing, unknown columns are present, inconsistent units 
         are found for coordinate columns, or if an unrecognized unit is encountered for 
-        the NoiseLevel column or GaugeLength.
+        the coordinate columns, the NoiseLevel column or GaugeLength; if a row has more or
+        fewer values than the header has columns; or if a noise level or the gauge length is
+        not positive.
 
     Notes
     -----
-    - The function handles whitespace and tabs as delimiters.
-    - It recognizes and converts units for coordinate columns (m, km, ft).
+    - The function handles whitespace and tabs as delimiters. The encoding of the file is UTF-8.
+    - It recognizes and converts units for coordinate columns (m, km, cm, mm, ft, in).
     - For the NoiseLevel column, it recognizes units: m (displacement), m/s (velocity),
       m/s^2 (acceleration), and 1/s (strain).
+    - A receiver without a noise level (``NaN``), such as a dead channel of a DAS cable,
+      records nothing. The function warns about such receivers.
     - The 'Z' column is converted to represent depth (negative of elevation).
     - The 'Name' column, if present, is interpreted as strings.
     - The 'Surface' column, if present, is a weight in [0, 1] marking receivers at the
@@ -356,7 +364,8 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     - Only known columns ('Name', 'Latitude', 'Northing', 'Longitude', 'Easting',
       'Elevation', 'NoiseLevel', 'Surface', 'Components') or combinations like
       'Latitude/Northing' or
-      'Latitude(WGS84)/Northing(m)' are read from the file.
+      'Latitude(WGS84)/Northing(m)' are read from the file. These combined columns are read
+      as meters, and the function warns if their values look like degrees.
     - For Latitude and Longitude conversion to m is not implemented, inputs are treated as meters
     - The function will raise an error if any unknown columns are present in the input file.
 
@@ -367,9 +376,10 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     >>> print(df.head())
     >>> print(df.attrs)  # To view metadata
     """
-    # Read the first line of the file to get the header
-    with open(file_path, 'r') as f:
+    # Read the first line of the file to get the header, and the lines with the values
+    with open(file_path, 'r', encoding='utf-8-sig') as f:
         header_line = f.readline().strip()
+        lines = f.readlines()
 
     # Check for GaugeLength in the header
     gauge_length = None
@@ -405,7 +415,11 @@ def read_geometry(file_path: str) -> pd.DataFrame:
             else:
                 raise ValueError(f"Unrecognized unit for GaugeLength: {gauge_unit}")
         
+        if gauge_length <= 0:
+            raise ValueError("GaugeLength must be positive")
+
         # Remove GaugeLength part from the header
+        gauge_column = len(header_line[:gauge_length_match.start()].split())
         header_line = re.sub(gauge_length_pattern, '', header_line).strip()
     
     # Split the header into columns
@@ -473,11 +487,27 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     if unknown_columns:
         raise ValueError(f"Unknown columns found: {', '.join(unknown_columns)}")
 
+    # The rows with one value for each column of the header. A row can repeat the gauge length
+    # below GaugeLength. Without the check, read_csv moves the columns of a row with another
+    # number of values without a message
+    rows = [header]
+    for number, line in enumerate(lines, start=2):
+        values = re.findall(r'(?:"[^"]*"|\S)+', line)
+        if (gauge_length is not None and len(values) == len(header) + 1
+                and pd.to_numeric(values[gauge_column], errors='coerce') == gauge_value):
+            del values[gauge_column]
+        if values and len(values) != len(header):
+            raise ValueError(f"Line {number} of the geometry file has {len(values)} values, but the header has "
+                             f"{len(header)} columns. A name must not be empty or contain spaces; write NaN for a "
+                             "missing value.")
+        rows.append(values)
+
     # Define data types for each column (float for all except 'Name' which is str)
     dtype_mapping = {col: str if ('Name' in col or 'Components' in col) else float for col in columns_to_read}
 
-    # Read the CSV file, using only the known columns
-    df = pd.read_csv(file_path, delimiter=r"\s+", dtype=dtype_mapping, usecols=columns_to_read)
+    # Read the CSV data, using only the known columns
+    df = pd.read_csv(StringIO('\n'.join('\t'.join(values) for values in rows)), delimiter='\t',
+                     dtype=dtype_mapping, usecols=columns_to_read)
 
     # Create a mapping to rename columns
     column_mapping = {}
@@ -500,6 +530,14 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     # Rename the columns
     df = df.rename(columns=column_mapping)
 
+    # Degrees below the combined headers of the example files would give a network of a few meters
+    if any('Latitude' in base_name and 'Northing' in base_name for base_name, _ in column_info.values()):
+        if (df['Y'].abs().le(90).all() and df['X'].abs().le(180).all()
+                and (df[['Y', 'X']] % 1 != 0).any(axis=None)):
+            warnings.warn("The coordinates look like degrees, but the columns Latitude/Northing and "
+                          "Longitude/Easting are read as meters. For degrees, use the columns Latitude(WGS84) "
+                          "and Longitude(WGS84); for meters, Northing(m) and Easting(m).")
+
     # Process coordinate columns    
     coord_units = set()
     for col in ['Y', 'X', 'Z']:
@@ -519,6 +557,9 @@ def read_geometry(file_path: str) -> pd.DataFrame:
                     df[col] *= 0.3048
                 elif unit == 'in':
                     df[col] *= 0.0254
+                elif unit != 'm':
+                    raise ValueError(f"Unrecognized unit for coordinate columns: {unit}. Use m, km, cm, mm, "
+                                     "ft or in.")
 
     # Transform coordinates
     if is_global:
@@ -556,6 +597,13 @@ def read_geometry(file_path: str) -> pd.DataFrame:
             noise_unit = 'ε'
     else:
         raise ValueError(f"Unrecognized unit for NoiseLevel: {noise_unit}")
+
+    # A receiver without a noise level records nothing
+    if not df['NoiseLevel'].dropna().between(0, np.inf, inclusive='neither').all():
+        raise ValueError("NoiseLevel values must be positive")
+    n_missing = int(df['NoiseLevel'].isna().sum())
+    if n_missing:
+        warnings.warn(f"{n_missing} of {len(df)} receivers have no noise level (NaN): they record nothing.")
 
     # Check that the surface indicator is a weight between 0 and 1
     if 'Surface' in df.columns:
@@ -670,8 +718,8 @@ def _geometry_dataframe_to_lines(geometry_df: pd.DataFrame) -> List[str]:
     Raises
     ------
     ValueError
-        If the geometry is combined, required columns are missing, or a
-        ``Components`` column is present on a DAS geometry.
+        If the geometry is combined, required columns are missing, a name is empty or
+        contains a space, or a ``Components`` column is present on a DAS geometry.
 
     Notes
     -----
@@ -689,6 +737,10 @@ def _geometry_dataframe_to_lines(geometry_df: pd.DataFrame) -> List[str]:
 
     export_columns = {}
     if 'Name' in geometry_df.columns and not geometry_df['Name'].isna().all():
+        names = geometry_df['Name'].dropna().astype(str)
+        invalid_names = names[names.str.split().str.len() != 1].tolist()
+        if invalid_names:
+            raise ValueError(f"The names of the receivers must not be empty or contain spaces, got {invalid_names}.")
         export_columns['Name'] = geometry_df['Name']
 
     export_columns['Northing(m)'] = geometry_df['Y']
@@ -723,6 +775,7 @@ def _geometry_dataframe_to_lines(geometry_df: pd.DataFrame) -> List[str]:
         header=False,
         lineterminator='\n',
         float_format='%.12g',
+        na_rep='NaN',
     )
     return [header, *data_text.rstrip('\n').splitlines()]
 
@@ -733,7 +786,8 @@ def save_geometry(geometry: Union[List[str], pd.DataFrame], file_path: Union[str
 
     Accepts either the geometry text lines returned by the generators in
     :mod:`pynetdesign.modelling.geometry` or a geometry :obj:`pandas.DataFrame`
-    previously read by :func:`read_geometry`.
+    previously read by :func:`read_geometry`. The file has the encoding UTF-8, and a missing
+    value is written as ``NaN``.
 
     Parameters
     ----------
@@ -750,7 +804,8 @@ def save_geometry(geometry: Union[List[str], pd.DataFrame], file_path: Union[str
     Raises
     ------
     ValueError
-        If the geometry content is empty or invalid for writing.
+        If the geometry content is empty or invalid for writing, for example a name that is
+        empty or contains a space.
     TypeError
         If ``geometry`` is neither a list of strings nor a geometry DataFrame.
     """
@@ -767,7 +822,7 @@ def save_geometry(geometry: Union[List[str], pd.DataFrame], file_path: Union[str
             "geometry must be either a list of strings or a pandas DataFrame."
         )
 
-    with open(file_path, 'w') as f:
+    with open(file_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(geometry_lines))
 
     return file_path
@@ -851,7 +906,8 @@ def read_velocity(file_path: str):
     Raises
     ------
     ValueError
-        If the input file columns do not match the expected format.
+        If the input file columns do not match the expected format, or if a row has more or
+        fewer values than the header has columns.
 
     Notes
     -----
@@ -863,6 +919,14 @@ def read_velocity(file_path: str):
     >>> print(df.head())
     """
    
+    # read_csv moves the columns of a row with another number of values without a message
+    with open(file_path, 'r', encoding='utf-8-sig') as f:
+        n_values = [len(line.split()) for line in f]
+    for number, n in enumerate(n_values, start=1):
+        if n not in (0, n_values[0]):
+            raise ValueError(f"Line {number} of the velocity file has {n} values, but the header has "
+                             f"{n_values[0]} columns.")
+
     # Read the file while handling spaces and tabs
     df = pd.read_csv(file_path, delimiter=r"\s+")
 

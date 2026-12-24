@@ -291,3 +291,31 @@ class TestGeneratorsAreUsable:
                                              wave_mode='PS')
         assert mw.shape == (4,)
         assert np.all(np.isfinite(mw))
+
+
+class TestNamesInFiles:
+    """Names that read_geometry cannot read, and names outside the code page of the system (#32)."""
+
+    @staticmethod
+    def stations(names):
+        geometry_df = pd.DataFrame({'Name': names, 'Y': [0.0, 4000.0], 'X': [0.0, 10.0], 'Z': [-120.0, 5.0],
+                                    'NoiseLevel': [5e-9, 6e-9]})
+        geometry_df.attrs.update(noise_type='velocity', noise_unit='m/s')
+        return geometry_df
+
+    @pytest.mark.parametrize('name', ['North well', 'tab\tname', ' ', ''])
+    def test_names_that_cannot_be_read_again_are_rejected(self, tmp_path, name):
+        with pytest.raises(ValueError, match='must not be empty or contain spaces'):
+            save_geometry(self.stations([name, 'B']), tmp_path / 'names.txt')
+
+    def test_round_trip_of_a_missing_name_and_text_outside_ascii(self, written):
+        geometry_df = self.stations([None, 'M\u00fcllheim'])
+        reloaded_df = written(geometry_df)
+        assert reloaded_df['Name'].isna().tolist() == [True, False]
+        assert reloaded_df['Name'].iloc[1] == 'M\u00fcllheim'
+        columns = ['Y', 'X', 'Z', 'NoiseLevel']
+        pd.testing.assert_frame_equal(reloaded_df[columns], geometry_df[columns])
+
+    def test_files_are_utf8_on_every_system(self, tmp_path):
+        path = save_geometry(self.stations(['A', 'M\u00fcllheim']), tmp_path / 'names.txt')
+        assert 'M\u00fcllheim' in path.read_bytes().decode('utf-8')
