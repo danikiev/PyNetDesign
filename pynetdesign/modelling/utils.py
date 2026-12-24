@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Callable, Union, Optional
 import warnings
 
-from pynetdesign.modelling.io import is_combined_geometry, get_station_indices_from_combined_geometry
+from pynetdesign.modelling.io import (is_combined_geometry, get_geometry_names, recover_geometry,
+                                      get_station_indices_from_combined_geometry)
 
 VALID_WAVE_MODES = ("P", "SV", "SH", "S", "PS")
 S_WAVE_PHASES = ("SV", "SH")
@@ -1483,8 +1484,8 @@ def _das_groups_from_geometry(geometry_df: Optional[pd.DataFrame]):
         return
     if is_combined_geometry(geometry_df):
         sources = geometry_df.index.get_level_values('source')
-        for geometry_name in geometry_df.get_names():
-            gauge_length = geometry_df.recover(geometry_name).attrs.get('gauge_length')
+        for geometry_name in get_geometry_names(geometry_df):
+            gauge_length = recover_geometry(geometry_df, geometry_name).attrs.get('gauge_length')
             if gauge_length is not None:
                 yield np.nonzero(sources == geometry_name)[0], float(gauge_length)
     elif geometry_df.attrs.get('gauge_length') is not None:
@@ -1569,8 +1570,8 @@ def _free_surface_receivers(station_coords: np.ndarray, geometry_df: Optional[pd
     if geometry_df is not None:
         if is_combined_geometry(geometry_df):
             sources = geometry_df.index.get_level_values('source')
-            for geometry_name in geometry_df.get_names():
-                data_types[sources == geometry_name] = geometry_df.recover(geometry_name).attrs.get('noise_type')
+            for geometry_name in get_geometry_names(geometry_df):
+                data_types[sources == geometry_name] = recover_geometry(geometry_df, geometry_name).attrs.get('noise_type')
         else:
             data_types[:] = geometry_df.attrs.get('noise_type')
         if 'Components' in geometry_df.columns:
@@ -2209,8 +2210,8 @@ def geometry_requires_receiver_projection(geometry_df: Optional[pd.DataFrame]) -
     if geometry_df is None:
         return False
     if is_combined_geometry(geometry_df):
-        return any(geometry_requires_receiver_projection(geometry_df.recover(geometry_name))
-                   for geometry_name in geometry_df.get_names())
+        return any(geometry_requires_receiver_projection(recover_geometry(geometry_df, geometry_name))
+                   for geometry_name in get_geometry_names(geometry_df))
     if geometry_df.attrs.get('gauge_length') is not None:
         return True
     if 'Components' not in geometry_df.columns:
@@ -2315,10 +2316,10 @@ def get_phase_station_directionality(station_coords: np.ndarray,
             sources = geometry_df.index.get_level_values('source')
             result = {phase: np.full((len(grid_coords), len(station_coords)), np.nan) for phase in phases}
             fiber_cosines = np.full((len(grid_coords), len(station_coords)), np.nan)
-            for geometry_name in geometry_df.get_names():
+            for geometry_name in get_geometry_names(geometry_df):
                 rows = np.nonzero(sources == geometry_name)[0]
                 part = get_phase_station_directionality(station_coords[rows], grid_coords, phases=phases,
-                                                        geometry_df=geometry_df.recover(geometry_name),
+                                                        geometry_df=recover_geometry(geometry_df, geometry_name),
                                                         force_tangent=force_tangent,
                                                         strict_nan_check=strict_nan_check,
                                                         return_fiber_cosines=return_fiber_cosines)

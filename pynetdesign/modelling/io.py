@@ -27,8 +27,8 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
     *dataframes : :obj:`pandas.DataFrame`
         An arbitrary number of DataFrames to be combined.
     names : :obj:`typing.Union[List[str], Dict[int, str]]`, optional
-        Names to use as identifiers for the DataFrames. Can be a list of strings
-        or a dictionary mapping DataFrame positions to names. If not provided,
+        Names to use as identifiers for the DataFrames, all different. Can be a list of
+        strings or a dictionary mapping DataFrame positions to names. If not provided,
         default names 'df0', 'df1', etc. will be used.
 
     Returns
@@ -39,12 +39,15 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
         - ``get_names()``: Returns a list of internal DataFrame names;
         - ``recover(name)``: Recovers a specific DataFrame by name.
 
+        pandas does not pass these methods on to a copy, a part or a sorted version of the
+        combined DataFrame: use :func:`get_geometry_names` and :func:`recover_geometry` for it.
+
     Raises
     ------
     ValueError
         If no DataFrames are provided, if the number of names doesn't match
-        the number of DataFrames, or if only some of the geometries were read from
-        latitude and longitude, so that their relative position is not known.
+        the number of DataFrames, if two names are equal, or if only some of the geometries
+        were read from latitude and longitude, so that their relative position is not known.
 
     Examples
     --------
@@ -70,6 +73,8 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
         names = [names.get(i, f'df{i}') for i in range(len(dataframes))]
     elif len(names) != len(dataframes):
         raise ValueError("The number of names must match the number of DataFrames.")
+    if len(set(names)) != len(names):
+        raise ValueError(f"The names of the geometries must be different, got {list(names)}.")
 
     dataframes = _with_common_reference(dataframes, names)
 
@@ -95,27 +100,9 @@ def combine_geometry(*dataframes: pd.DataFrame, names: Union[List[str], Dict[int
     # Store the attributes in the combined DataFrame
     combined_df.attrs['original_attributes'] = attributes
 
-    # Add method to return the names of internal DataFrames
-    combined_df.get_names = lambda: combined_df.index.get_level_values('source').unique().tolist()
-
-    # Add method to recover a specific DataFrame by name
-    def recover(name):
-        if name not in combined_df.index.get_level_values('source'):
-            raise ValueError(f"No DataFrame named '{name}' exists in the combined DataFrame.")
-        
-        recovered = combined_df.loc[name].reset_index(drop=True)
-        
-        # Check if 'Name' column exists and all its values are NaN
-        if 'Name' in recovered.columns and recovered['Name'].isna().all():
-            recovered = recovered.drop(columns=['Name'])
-        
-        # Restore original attributes exactly as they were
-        if name in combined_df.attrs['original_attributes']:
-            recovered.attrs = copy.deepcopy(combined_df.attrs['original_attributes'][name])
-        
-        return recovered
-
-    combined_df.recover = recover
+    # Add methods to return the names of internal DataFrames and to recover one of them
+    combined_df.get_names = lambda: get_geometry_names(combined_df)
+    combined_df.recover = lambda name: recover_geometry(combined_df, name)
 
     # Add a special attribute to identify this as a combined DataFrame
     combined_df.attrs['_is_combined'] = True
@@ -153,6 +140,60 @@ def _with_common_reference(dataframes, names) -> List[pd.DataFrame]:
             df.attrs['reference_latitude'], df.attrs['reference_longitude'] = references[0]
         moved.append(df)
     return moved
+
+def get_geometry_names(combined_geometry_df: pd.DataFrame) -> List[str]:
+    r"""
+    Names of the geometries in a combined geometry, in the order of their rows.
+
+    Parameters
+    ----------
+    combined_geometry_df : :obj:`pandas.DataFrame`
+        Combined geometry DataFrame created by :func:`combine_geometry`, or a copy, a part
+        or a sorted version of it.
+
+    Returns
+    -------
+    names : :obj:`list` of :obj:`str`
+        Names of the geometries.
+    """
+    return combined_geometry_df.index.get_level_values('source').unique().tolist()
+
+def recover_geometry(combined_geometry_df: pd.DataFrame, geometry_name: str) -> pd.DataFrame:
+    r"""
+    Recover one geometry of a combined geometry, with its original attributes.
+
+    Parameters
+    ----------
+    combined_geometry_df : :obj:`pandas.DataFrame`
+        Combined geometry DataFrame created by :func:`combine_geometry`, or a copy, a part
+        or a sorted version of it.
+    geometry_name : :obj:`str`
+        Name of the geometry.
+
+    Returns
+    -------
+    geometry_df : :obj:`pandas.DataFrame`
+        The rows of the geometry, without the column ``Name`` if none of them has a name.
+
+    Raises
+    ------
+    ValueError
+        If no geometry with this name exists in the combined geometry.
+    """
+    rows = combined_geometry_df.index.get_level_values('source') == geometry_name
+    if not rows.any():
+        raise ValueError(f"No DataFrame named '{geometry_name}' exists in the combined DataFrame.")
+
+    recovered = combined_geometry_df[rows].reset_index(drop=True)
+
+    # Check if 'Name' column exists and all its values are NaN
+    if 'Name' in recovered.columns and recovered['Name'].isna().all():
+        recovered = recovered.drop(columns=['Name'])
+
+    # Restore original attributes exactly as they were
+    recovered.attrs = copy.deepcopy(combined_geometry_df.attrs['original_attributes'][geometry_name])
+
+    return recovered
 
 def is_combined_geometry(df: pd.DataFrame) -> bool:
     r"""

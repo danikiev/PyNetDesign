@@ -1,9 +1,18 @@
-"""Tests for combined geometries: the common origin of geometries in latitude and longitude."""
+"""Tests for combined geometries: the common origin of geometries in latitude and longitude, their names, and copies,
+parts and sorted versions of them."""
 import numpy as np
 import pandas as pd
 import pytest
 
-from pynetdesign.modelling.io import combine_geometry, global2local, read_geometry
+import pynetdesign.modelling as pndmod
+from pynetdesign.modelling.io import (combine_geometry, get_geometry_names, global2local, is_combined_geometry,
+                                      read_geometry, recover_geometry)
+
+VELOCITY_DF = pd.DataFrame({"Depth": [0.0], "Vp": [4300.0], "VpVsRatio": [1.73], "Qp": [100.0], "Qs": [50.0],
+                            "Rho": [2300.0], "Ep": [0.0], "Dt": [0.0], "Gm": [0.0], "Vs": [4300.0 / 1.73]})
+VELOCITY_DF.attrs.update(model_type="homo", model_anisotropy="isotropic")
+# Not on the axis of a cable, where S has no threshold
+GRID = np.array([[x, 130.0, z] for x in (-500.0, 400.0, 1300.0) for z in (90.0, 700.0, 1500.0)])
 
 
 def synthetic_geometry(coords, noise_type="velocity", noise=5e-9, gauge_length=None):
@@ -17,6 +26,11 @@ def synthetic_geometry(coords, noise_type="velocity", noise=5e-9, gauge_length=N
 
 def well(x, bottom=1000.0):
     return [[x, 0.0, z] for z in np.arange(0.0, bottom + 1.0, 10.0)]
+
+
+def sensitivity_map(geometry_df, wave_mode="PS", **params):
+    params = pndmod.classes.DetectionParameters(min_SNR_p=2, min_SNR_s=2, min_stations_p=2, min_stations_s=2, **params)
+    return pndmod.core.get_mag_sensitivity(GRID, geometry_df, VELOCITY_DF, params, wave_mode=wave_mode)
 
 
 class TestCommonOrigin:
@@ -62,3 +76,51 @@ class TestCommonOrigin:
         x, y, _, _ = global2local([51.0], [13.1], 51.0, 13.0)
         combined = combine_geometry(stations, cable, names=["stations", "cable"])
         np.testing.assert_allclose(combined.recover("cable")[["X", "Y"]], cable[["X", "Y"]] + [x[0], y[0]], atol=1e-6)
+
+
+class TestCopiesAndParts:
+    """pandas does not pass the attached methods on to a copy, a part or a sorted version (#34)."""
+
+    @pytest.fixture
+    def combined_df(self):
+        """Three stations, deeper than the first channels of the cable, and a cable with another type of data."""
+        stations = synthetic_geometry([[-800.0, 0.0, 305.0], [900.0, 200.0, 45.0], [1500.0, -300.0, 505.0]])
+        cable = synthetic_geometry(well(0.0), noise_type="strain rate", noise=1e-9, gauge_length=10.0)
+        return combine_geometry(stations, cable, names=["stations", "cable"])
+
+    @pytest.mark.parametrize("change", [lambda df: df.copy(), lambda df: df.sort_values("Z"), lambda df: df.iloc[::-1]],
+                             ids=["copy", "sorted", "reversed"])
+    def test_the_same_map(self, combined_df, change):
+        """The rows of the geometries can be mixed: each receiver keeps its data type, gauge length and geometry."""
+        changed = change(combined_df)
+        assert is_combined_geometry(changed)
+        assert sorted(get_geometry_names(changed)) == ["cable", "stations"]
+        for name in ("stations", "cable"):
+            assert recover_geometry(changed, name).attrs == combined_df.recover(name).attrs
+        for gd_mode in ("single", "any", "all"):
+            expected = sensitivity_map(combined_df, gd_mode=gd_mode)
+            assert np.isfinite(expected).all()
+            np.testing.assert_allclose(sensitivity_map(changed, gd_mode=gd_mode), expected, rtol=1e-12)
+
+    @pytest.mark.parametrize("fs_factor", ["constant", "plane_wave"])
+    def test_mixed_rows_with_both_free_surface_factors(self, combined_df, fs_factor):
+        expected = sensitivity_map(combined_df, fs_factor=fs_factor)
+        np.testing.assert_allclose(sensitivity_map(combined_df.sort_values("Z"), fs_factor=fs_factor), expected, rtol=1e-9)
+
+    def test_a_part_gives_the_map_of_the_combined_parts(self, combined_df):
+        parts = [combined_df.recover(name) for name in ("stations", "cable")]
+        parts = [part[part["Z"] < 400.0].reset_index(drop=True) for part in parts]
+        np.testing.assert_array_equal(sensitivity_map(combined_df[combined_df["Z"] < 400.0]),
+                                      sensitivity_map(combine_geometry(*parts)))
+
+    def test_the_methods_of_a_combined_geometry(self, combined_df):
+        assert combined_df.get_names() == get_geometry_names(combined_df) == ["stations", "cable"]
+        pd.testing.assert_frame_equal(combined_df.recover("cable"), recover_geometry(combined_df, "cable"))
+        with pytest.raises(ValueError, match="No DataFrame named 'other'"):
+            recover_geometry(combined_df, "other")
+
+    def test_names_must_be_different(self):
+        station = synthetic_geometry([[0.0, 0.0, 0.0]])
+        for names in (["a", "a"], {0: "df1"}):
+            with pytest.raises(ValueError, match="names of the geometries must be different"):
+                combine_geometry(station, station, names=names)

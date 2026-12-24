@@ -86,6 +86,8 @@ Input / output
    save_geometry
    read_velocity
    combine_geometry
+   get_geometry_names
+   recover_geometry
    is_combined_geometry
    get_station_indices_from_combined_geometry
    set_parameters_geometry

@@ -157,21 +157,21 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
 
     # Check if it is a combined geometry or not
     if is_combined_geometry(geometry_df):
-        geometry_names = geometry_df.get_names()
-        Mw_min_stations_list = []
+        Mw_min_stations = None
 
         # Loop over geometries
-        for geometry in geometry_names:
+        for geometry in get_geometry_names(geometry_df):
             Mw_min_stations_local = get_mag_sensitivity_local(grid_coords=grid_coords,
-                                                              geometry_df=geometry_df.recover(geometry),
+                                                              geometry_df=recover_geometry(geometry_df, geometry),
                                                               velocity_df=velocity_df,
                                                               params=params,
                                                               wave_mode=wave_mode,
                                                               strict_nan_check=strict_nan_check)
-            Mw_min_stations_list.append(Mw_min_stations_local)
-
-        # Concatenate along the last third dimension (axis=2)
-        Mw_min_stations = np.concatenate(Mw_min_stations_list, axis=2)
+            # Each geometry at its rows of the combined geometry, which can be mixed
+            indices = get_station_indices_from_combined_geometry(geometry_df, geometry)
+            if Mw_min_stations is None:
+                Mw_min_stations = np.empty((*Mw_min_stations_local.shape[:2], len(geometry_df)))
+            Mw_min_stations[:, :, indices] = Mw_min_stations_local
     else:
         Mw_min_stations = get_mag_sensitivity_local(grid_coords=grid_coords,
                                                     geometry_df=geometry_df,

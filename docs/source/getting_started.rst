@@ -322,9 +322,9 @@ borehole DAS cable, with :func:`~pynetdesign.modelling.io.combine_geometry`:
 
 .. code-block:: python
 
-   combined_df = pndmod.io.combine_geometry(stations_df, das_df)
+   combined_df = pndmod.io.combine_geometry(stations_df, das_df, names=['Stations', 'DAS'])
 
-Each contributing geometry keeps its own noise type and gauge length, and the
+The names must be different. Each contributing geometry keeps its own noise type and gauge length, and the
 per-receiver thresholds are concatenated before the network criterion is applied.
 Geometries with latitudes and longitudes get a common origin of their local coordinates,
 that of the first geometry. They cannot be combined with geometries in local coordinates,
@@ -333,6 +333,10 @@ position of their origin.
 Compute a combined geometry with :func:`~pynetdesign.modelling.core.get_mag_sensitivity`,
 which computes each geometry on its own: :func:`~pynetdesign.modelling.homo.mag_sensitivity_grid`
 takes a single geometry.
+
+:func:`~pynetdesign.modelling.io.get_geometry_names` gives the names of the geometries and
+:func:`~pynetdesign.modelling.io.recover_geometry` one of them, also for a copy, a part or a
+sorted version of the combined geometry.
 
 ----
 
