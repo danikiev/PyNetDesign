@@ -4,6 +4,7 @@ import inspect
 from fractions import Fraction
 from functools import lru_cache
 from math import gcd
+from numbers import Number
 from pathlib import Path
 from typing import Callable, Union, Optional
 import warnings
@@ -1027,7 +1028,7 @@ def contains_only_numeric(seq):
     False
     """
     if isinstance(seq, (tuple, list, np.ndarray)):
-        return all(isinstance(i, (int, float, complex)) for i in seq)
+        return all(isinstance(i, Number) for i in seq)
     else:
         raise TypeError("Input must be a tuple, list, or numpy.ndarray")
 
@@ -1202,9 +1203,11 @@ def _detection_groups(n_stations: int,
                       min_stations_s: int = None,
                       wave_mode: str = 'PS',
                       geometry_df: pd.DataFrame = None,
-                      gd_mode: str = 'single') -> list:
+                      gd_mode: str = 'single',
+                      detection_phases: str = None) -> list:
     r"""
-    Stations and numbers of stations of each geometry that must detect an event, checked.
+    Stations and numbers of stations of each geometry that must detect an event. The numbers
+    of the phases that decide the detection (``detection_phases``) are checked.
 
     With ``gd_mode`` ``'any'`` or ``'all'``, each geometry of a combined geometry is one
     group, with its own numbers of stations (attributes ``min_stations_p`` and
@@ -1221,10 +1224,11 @@ def _detection_groups(n_stations: int,
     Raises
     ------
     ValueError :
-        if ``geometry_df`` has not ``n_stations`` stations, or if a number of stations is
-        less than 1 or exceeds the number of stations of its group
+        if ``geometry_df`` has not ``n_stations`` stations, or if a number of stations that is
+        checked is less than 1 or exceeds the number of stations of its group
     """
     gd_mode = normalize_gd_mode(gd_mode)
+    wave_mode = detection_wave_mode(detection_phases, wave_mode)
     if min_stations_p is None:
         min_stations_p = 3
     if min_stations_s is None:
@@ -1264,7 +1268,8 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
                          min_stations_s: int = None,
                          wave_mode: str = 'PS',
                          geometry_df: pd.DataFrame = None,
-                         gd_mode: str = 'single') -> dict:
+                         gd_mode: str = 'single',
+                         detection_phases: str = None) -> dict:
     r"""
     Computes detectable minimum magnitudes from magnitude sensitivities for individual stations
     for every choice of the phases that decide the detection that ``wave_mode`` allows.
@@ -1314,6 +1319,10 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
         Geometry detection mode, can be 'single', 'any' or 'all', see
         :func:`normalize_gd_mode`. Without a combined geometry, the three modes give the
         same result
+    detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
+        Phases that decide the detection, see :func:`normalize_detection_phases`. Only their
+        numbers of stations are checked. Another phase has no detectable magnitude (NaN) if
+        its number exceeds the number of stations
 
     Returns
     -------
@@ -1340,7 +1349,8 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
                                min_stations_s=min_stations_s,
                                wave_mode=wave_mode,
                                geometry_df=geometry_df,
-                               gd_mode=gd_mode)
+                               gd_mode=gd_mode,
+                               detection_phases=detection_phases)
 
     # The detectable magnitude of a phase is the nth smallest value (n = min_stations_p or
     # min_stations_s). NaN sorts last, so a phase that fewer than n stations can record
@@ -1348,6 +1358,8 @@ def detection_thresholds(Mw_min_stations: np.ndarray,
     def nth_smallest(values, indices, n):
         if indices is not None:
             values = values[:, indices]
+        if not 1 <= n <= values.shape[1]:
+            return np.full(len(values), np.nan)
         return np.partition(values, n - 1, axis=1)[:, n - 1]
 
     p_g = [nth_smallest(Mw_min_stations[0], indices, n_p) for indices, n_p, _ in groups] if has_p else []
@@ -1433,9 +1445,28 @@ def mag_detectable(Mw_min_stations: np.ndarray,
                                       min_stations_s=min_stations_s,
                                       wave_mode=wave_mode,
                                       geometry_df=geometry_df,
-                                      gd_mode=gd_mode)
+                                      gd_mode=gd_mode,
+                                      detection_phases=detection_phases)
 
     return thresholds[detection_phases]
+
+def detection_wave_mode(detection_phases: str = None, wave_mode: str = 'PS') -> str:
+    r"""
+    Wave mode with only the phases that decide the detection, for :func:`check_min_stations`.
+
+    Parameters
+    ----------
+    detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
+        Phases that decide the detection, see :func:`normalize_detection_phases`.
+    wave_mode : :obj:`str`, optional, default: ``'PS'``
+        Wave mode of the run.
+
+    Returns
+    -------
+    wave_mode : :obj:`str`
+        ``'P'``, ``'S'`` or ``'PS'``.
+    """
+    return {'P': 'P', 'S': 'S'}.get(normalize_detection_phases(detection_phases, wave_mode), 'PS')
 
 def check_min_stations(min_stations_p: int,
                        min_stations_s: int,

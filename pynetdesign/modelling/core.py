@@ -44,6 +44,28 @@ def get_mag_sensitivity_local(grid_coords: np.ndarray,
     ------
     ValueError :
         if input velocity model is not homogeneous, i.e. contains more than one layer
+    RuntimeError :
+        if strict_nan_check is True and a station has no magnitude (NaN) for a phase of
+        ``wave_mode``; with 'S' and 'PS', a station needs only one of SV and SH
+    """
+    Mw_min_stations = _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wave_mode,
+                                                strict_nan_check)
+
+    # Check for NaNs in the rows of the phases of the run
+    if strict_nan_check:
+        rows = [row for row, has_phase in enumerate((wave_mode_has_p(wave_mode), wave_mode_has_s(wave_mode)))
+                if has_phase]
+        if np.any(np.isnan(Mw_min_stations[rows])):
+            current_function = inspect.currentframe().f_code.co_name
+            raise RuntimeError(f"Error in function {current_function}: NaN values detected while computing the magnitude sensitivity")
+
+    return Mw_min_stations
+
+def _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wave_mode, strict_nan_check):
+    r"""
+    Minimum moment magnitudes of the individual stations, as :func:`get_mag_sensitivity_local`
+    gives them, but without its check for NaN: a station that cannot record a phase has none,
+    also where the network detects the event.
     """
     # Validate parameters
     params.validate()
@@ -92,12 +114,6 @@ def get_mag_sensitivity_local(grid_coords: np.ndarray,
                                                     fs_factor=params.fs_factor,
                                                     return_stations=True,
                                                     strict_nan_check=strict_nan_check)
-    
-    # Check for NaNs
-    if strict_nan_check:
-        if np.any(np.isnan(Mw_min_stations)):
-            current_function = inspect.currentframe().f_code.co_name
-            raise RuntimeError(f"Error in function {current_function}: NaN values detected while computing the magnitude sensitivity")
 
     return Mw_min_stations
 
@@ -141,8 +157,11 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
     ValueError :
         if params.detection_phases is not valid or needs a phase that wave_mode does not compute
     ValueError :
-        if params.gd_mode is not valid, or if a number of stations is less than 1 or exceeds
-        the number of stations of the network or of a geometry that must detect the event
+        if params.gd_mode is not valid, or if a number of stations of a phase that decides the
+        detection is less than 1 or exceeds the number of stations of the network or of a
+        geometry that must detect the event
+    RuntimeError :
+        if strict_nan_check is True and a grid point has no magnitude (NaN)
     """
     # Check the phases that decide the detection, the geometry detection mode and the
     # numbers of stations of each geometry before the computation
@@ -153,7 +172,8 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
                       min_stations_s=params.min_stations_s,
                       wave_mode=wave_mode,
                       geometry_df=geometry_df,
-                      gd_mode=gd_mode)
+                      gd_mode=gd_mode,
+                      detection_phases=detection_phases)
 
     # Check if it is a combined geometry or not
     if is_combined_geometry(geometry_df):
@@ -161,24 +181,16 @@ def get_mag_sensitivity(grid_coords: np.ndarray,
 
         # Loop over geometries
         for geometry in get_geometry_names(geometry_df):
-            Mw_min_stations_local = get_mag_sensitivity_local(grid_coords=grid_coords,
-                                                              geometry_df=recover_geometry(geometry_df, geometry),
-                                                              velocity_df=velocity_df,
-                                                              params=params,
-                                                              wave_mode=wave_mode,
-                                                              strict_nan_check=strict_nan_check)
+            Mw_min_stations_local = _mag_sensitivity_stations(grid_coords, recover_geometry(geometry_df, geometry),
+                                                              velocity_df, params, wave_mode, strict_nan_check)
             # Each geometry at its rows of the combined geometry, which can be mixed
             indices = get_station_indices_from_combined_geometry(geometry_df, geometry)
             if Mw_min_stations is None:
                 Mw_min_stations = np.empty((*Mw_min_stations_local.shape[:2], len(geometry_df)))
             Mw_min_stations[:, :, indices] = Mw_min_stations_local
     else:
-        Mw_min_stations = get_mag_sensitivity_local(grid_coords=grid_coords,
-                                                    geometry_df=geometry_df,
-                                                    velocity_df=velocity_df,
-                                                    params=params,
-                                                    wave_mode=wave_mode,
-                                                    strict_nan_check=strict_nan_check)
+        Mw_min_stations = _mag_sensitivity_stations(grid_coords, geometry_df, velocity_df, params, wave_mode,
+                                                    strict_nan_check)
 
     # Get detectable minimum magnitudes
     Mw_min_grid = mag_detectable(Mw_min_stations=Mw_min_stations,

@@ -350,7 +350,7 @@ class TestRun:
         def computed(*args, **kwargs):
             raise AssertionError("the magnitudes were computed before the check")
 
-        monkeypatch.setattr(core, "get_mag_sensitivity_local", computed)
+        monkeypatch.setattr(core.homo, "mag_sensitivity_grid", computed)
         for gd_mode in ('any', 'all'):
             with pytest.raises(ValueError, match="Geometry 'Stations'"):
                 core.get_mag_sensitivity(POINTS, combined, velocity_df, detection_parameters(gd_mode), 'PS')

@@ -232,8 +232,60 @@ class TestRun:
         def computed(*args, **kwargs):
             raise AssertionError("the magnitudes were computed before the check")
 
-        monkeypatch.setattr(core, "get_mag_sensitivity_local", computed)
+        monkeypatch.setattr(core.homo, "mag_sensitivity_grid", computed)
         with pytest.raises(ValueError, match="does not compute"):
             core.get_mag_sensitivity(POINTS, geometry_df, velocity_df, detection_parameters('P or S'), wave_mode='P')
         with pytest.raises(ValueError, match="Invalid detection_phases"):
             core.get_mag_sensitivity(POINTS, geometry_df, velocity_df, detection_parameters('Q'), wave_mode='PS')
+
+
+class TestNumbersOfStations:
+    """Only the phases that decide the detection need a possible number of stations (#36)."""
+
+    @pytest.mark.parametrize("min_stations_s", [None, 3])
+    def test_two_stations_with_p_as_the_detection_phase(self, min_stations_s):
+        """S keeps a number that two stations cannot reach (3 by default), so it has no detectable magnitude."""
+        mw = stations_grid([[0.0, 1.0]], [[2.0, 3.0]])
+        kwargs = dict(min_stations_p=2, min_stations_s=min_stations_s)
+        assert mag_detectable(mw, detection_phases='P', **kwargs)[0] == 1.0
+        thresholds = detection_thresholds(mw, detection_phases='P', **kwargs)
+        assert thresholds['P'][0] == thresholds['P or S'][0] == 1.0
+        assert np.isnan([thresholds['S'][0], thresholds['P and S'][0]]).all()
+        for choice in ('S', 'P and S', 'P or S', None):
+            with pytest.raises(ValueError, match="S waves must not exceed"):
+                mag_detectable(mw, detection_phases=choice, **kwargs)
+        with pytest.raises(ValueError, match="S waves must not exceed"):
+            detection_thresholds(mw, **kwargs)
+
+    def test_two_stations_with_s_as_the_detection_phase(self):
+        mw = stations_grid([[0.0, 1.0]], [[2.0, 3.0]])
+        assert mag_detectable(mw, 3, 2, detection_phases='S')[0] == 3.0
+        with pytest.raises(ValueError, match="P waves must not exceed"):
+            mag_detectable(mw, 3, 2)
+
+    def test_a_geometry_of_a_combined_geometry(self):
+        """Each geometry is checked with its own numbers of stations, for the same phases."""
+        stations_df = read_geometry(str(DATA_DIR / "test_01" / "TMPL_net_geometryA.txt"))
+        combined_df = combine_geometry(stations_df.iloc[:2], stations_df, names=['A', 'B'])
+        mw = np.arange(10.0).reshape(2, 1, 5)
+        kwargs = dict(min_stations_p=2, min_stations_s=3, geometry_df=combined_df, gd_mode='all')
+        assert mag_detectable(mw, detection_phases='P', **kwargs)[0] == 3.0
+        with pytest.raises(ValueError, match="Geometry 'A': .*S waves must not exceed"):
+            mag_detectable(mw, **kwargs)
+
+    def test_a_run_with_p_as_the_detection_phase(self):
+        """The same magnitudes as with P waves alone, from two stations and without a number for S."""
+        velocity_df = read_velocity(str(DATA_DIR / "test_01" / "TMPL_velocity_model.txt"))
+        geometry_df = read_geometry(str(DATA_DIR / "test_01" / "TMPL_net_geometryA.txt")).iloc[:2]
+        params = DetectionParameters(min_SNR_p=2, min_SNR_s=2, min_stations_p=2, min_stations_s=None,
+                                     detection_phases='P')
+        expected = core.get_mag_sensitivity(POINTS, geometry_df, velocity_df, params, wave_mode='P')
+        assert np.isfinite(expected).all()
+        np.testing.assert_array_equal(core.get_mag_sensitivity(POINTS, geometry_df, velocity_df, params), expected)
+        min_amps_p, min_amps_s = retrieve_min_amps(geometry_df=geometry_df, SNR_p=2, SNR_s=2)
+        np.testing.assert_array_equal(
+            mag_sensitivity_grid(POINTS, velocity_df, geometry_df, min_amps_p=min_amps_p, min_amps_s=min_amps_s,
+                                 min_stations_p=2, detection_phases='P', f_p_corner=100, f_s_corner=100), expected)
+        params.detection_phases = None
+        with pytest.raises(ValueError, match="S waves must not exceed"):
+            core.get_mag_sensitivity(POINTS, geometry_df, velocity_df, params)

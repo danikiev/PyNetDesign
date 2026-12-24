@@ -113,7 +113,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     return_stations : :obj:`bool`, optional, default: False
         Return magnitude sensitivity for each station, don't take into account detectability
     strict_nan_check: :obj:`bool`, optional, default: False
-        flag to check if NaN values appear in the result
+        flag to check if NaN values appear in the result. With return_stations = True, NaN
+        is not checked, because a station that cannot record a phase has no magnitude for it;
+        see :func:`~pynetdesign.modelling.core.get_mag_sensitivity_local`
     amps_type : :obj:`str`, optional, default: None
         Type of amplitudes, can be 'displacement', 'velocity', 'acceleration', 'strain rate', 'strain'.
     stress_drop : :obj:`float`, optional, default: None
@@ -170,7 +172,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     ValueError :
         if detection_phases is not valid or needs a phase that wave_mode does not compute
     RuntimeError :
-        if strict_nan_check is True and NaN appears in the result
+        if strict_nan_check is True and a grid point has no magnitude (NaN)
 
     Notes
     -----
@@ -257,11 +259,11 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         if geometry_df is not None:
             min_stations_p = geometry_df.attrs.get('min_stations_p', min_stations_p)
             min_stations_s = geometry_df.attrs.get('min_stations_s', min_stations_s)
+        detection_phases = normalize_detection_phases(detection_phases, wave_mode)
         check_min_stations(min_stations_p=min_stations_p,
                            min_stations_s=min_stations_s,
                            n_stations=len(station_coords),
-                           wave_mode=wave_mode)
-        detection_phases = normalize_detection_phases(detection_phases, wave_mode)
+                           wave_mode=detection_wave_mode(detection_phases, wave_mode))
 
     # Precompute distances between all grid points and all stations
     # Shape: (n_grid_points, n_stations)
@@ -305,7 +307,6 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                                           phases=phases,
                                                           geometry_df=geometry_df,
                                                           force_tangent=use_station_directionality and not geometry_projection_required,
-                                                          strict_nan_check=strict_nan_check,
                                                           return_fiber_cosines=das_channels)
         if das_channels:
             directionality, fiber_cosines = directionality

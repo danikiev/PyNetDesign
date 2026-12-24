@@ -7,6 +7,34 @@ from pynetdesign.modelling.utils import (check_stress_drop, normalize_detection_
 VALID_FS_MODES = ('auto', 'on', 'off')
 
 
+def _with_default(name, default):
+    r"""
+    Attribute ``name`` whose default follows other parameters. The object keeps the value
+    of the user, ``None`` if there is none, and ``default(parameters)`` stands for
+    ``None``, so that the other parameters can change later.
+    """
+    def get_value(self):
+        value = getattr(self, '_' + name)
+        return default(self) if value is None else value
+
+    def set_value(self, value):
+        setattr(self, '_' + name, value)
+
+    return property(get_value, set_value)
+
+
+def _default_corner_frequency(parameters):
+    r"""100 Hz, or ``None`` with a stress drop, whose corner frequencies follow the event."""
+    return 100 if parameters.stress_drop is None else None
+
+
+def _default_fs_mode(parameters):
+    r"""``'auto'``, or the mode of the deprecated flag ``free_surface``."""
+    if parameters.free_surface is None:
+        return 'auto'
+    return 'on' if parameters.free_surface else 'off'
+
+
 class DetectionParameters:
     r"""
     Container for the parameters controlling event detection.
@@ -22,8 +50,8 @@ class DetectionParameters:
         A geometry with its own number
         (:func:`~pynetdesign.modelling.io.set_parameters_geometry`) uses it instead,
         except in a combined geometry with ``gd_mode='single'``. One of
-        ``min_stations_p`` and ``min_stations_s`` can be ``None``: a run that needs
-        its phase then uses 3.
+        ``min_stations_p`` and ``min_stations_s`` can be ``None``: a run whose detection
+        needs its phase then uses 3.
     min_stations_s : :obj:`int`
         Minimum number of receivers on which the event must be detected with S waves,
         see ``min_stations_p``.
@@ -89,6 +117,9 @@ class DetectionParameters:
     PyNetDesign 1.0.x, where ``free_surface=True`` amplified every receiver
     irrespective of its depth.
     """
+    f_p_corner = _with_default('f_p_corner', _default_corner_frequency)
+    f_s_corner = _with_default('f_s_corner', _default_corner_frequency)
+    fs_mode = _with_default('fs_mode', _default_fs_mode)
 
     def __init__(self,
                  min_SNR_p: float,
@@ -154,26 +185,16 @@ class DetectionParameters:
         if self.f_p_corner is not None:
             if self.f_p_corner <= 0:
                 raise ValueError("P-wave corner frequency must be positive")
-        elif self.stress_drop is None:
-            self.f_p_corner = 100
 
         if self.f_s_corner is not None:
             if self.f_s_corner <= 0:
                 raise ValueError("S-wave corner frequency must be positive")
-        elif self.stress_drop is None:
-            self.f_s_corner = 100
 
-        # The deprecated free_surface flag, when given, decides the mode.
-        # Written back to fs_mode so that repeated validation is idempotent.
-        if self.free_surface is not None:
-            mapped = 'on' if self.free_surface else 'off'
-            if self.fs_mode is not None and self.fs_mode != mapped:
-                raise ValueError("Provide either free_surface or fs_mode, not both")
-            self.fs_mode = mapped
+        # The deprecated free_surface flag decides the mode if the user gives none
+        if self.free_surface is not None and self.fs_mode != _default_fs_mode(self):
+            raise ValueError("Provide either free_surface or fs_mode, not both")
 
-        if self.fs_mode is None:
-            self.fs_mode = 'auto'
-        elif not isinstance(self.fs_mode, str):
+        if not isinstance(self.fs_mode, str):
             raise ValueError("Free surface correction mode must be a string")
         elif self.fs_mode not in VALID_FS_MODES:
             raise ValueError(

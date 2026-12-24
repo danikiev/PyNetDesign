@@ -92,3 +92,12 @@ def test_without_clb_range_nothing_is_extended(style):
     assert cbar.extend == 'neither'
     if style == 'contourf':
         assert cbar.mappable.extend == 'neither'
+
+
+@pytest.mark.parametrize('style', STYLES)
+def test_clb_range_with_numbers_of_numpy(style):
+    """The integers of numpy, for example from the minimum and the maximum of an array, are numbers too (#36)."""
+    _, _, cbar = plot(VALUES, style, clb_range=(np.int64(0), np.int32(1)))
+    assert (cbar.vmin, cbar.vmax) == (0, 1)
+    with pytest.raises(ValueError, match='clb_range'):
+        plot(VALUES, style, clb_range=(0, '1'))

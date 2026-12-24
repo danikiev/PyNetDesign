@@ -150,6 +150,7 @@ Detectability and receiver response
    mag_detectable
    detection_thresholds
    normalize_detection_phases
+   detection_wave_mode
    normalize_gd_mode
    check_min_stations
    normalize_fs_factor

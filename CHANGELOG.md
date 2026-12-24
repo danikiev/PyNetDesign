@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - a copy, a part or a sorted version of a combined geometry can be used like the combined geometry itself (#34). pandas does not pass on the methods that `combine_geometry` attaches, so a run stopped with `'DataFrame' object has no attribute 'get_names'`. The rows of the geometries can also be mixed
 - `combine_geometry` raises a `ValueError` for equal names (#34). Geometries with the same name all got the data type and the gauge length of the last one, without a message
 - the first channel of every further cable in a DAS geometry with several cables gets the direction of its own cable (#35). It got the direction of the jump from the cable before. For two vertical wells 500 m apart in one file, the detectable magnitude with one channel was wrong by up to 0.96 for S, and with three channels by at most 0.01. A geometry with one cable does not change
+- `strict_nan_check=True` raises an error only if the result has an undefined value (#36). It also stopped runs with one phase, because the other phase has no magnitudes then, and runs with a vertical DAS cable, which never records SH, although their maps were complete
+- the parameters of a `DetectionParameters` object can change after a run (#36). The run wrote the default corner frequencies of 100 Hz and the mode of `free_surface` into the object, so a later `stress_drop` or another `free_surface` raised a `ValueError`, as if both had been given
+- only the phases that decide the detection need a possible number of receivers (#36). A run with two receivers and `detection_phases='P'` raised a `ValueError`, because the number for S, 3 by default, exceeds the number of receivers. `detection_thresholds` takes `detection_phases` for this check
+- `clb_range` accepts the integers of numpy (#36)
 
 ## [v1.1.0] - 2026-10-12
 
