@@ -316,8 +316,11 @@ lines that :func:`~pynetdesign.modelling.io.save_geometry` writes to disk:
 
 Surface layouts accept a ``surface_shape`` of ``line``, ``zigzag``, ``L``, ``square`` or
 ``double_line``; boreholes accept an ``azimuth`` and ``dip``, and can apply a
-depth-dependent noise profile. A dense cable can be thinned with
-:func:`~pynetdesign.modelling.io.decimate_geometry`:
+depth-dependent noise profile. ``cable_length`` is the length of the cable only in a
+borehole and for ``line``. For ``zigzag`` and ``double_line``, it is the extent along X, so
+the cable is longer: with the other parameters at their defaults, 5000 m gives about
+7070 m and 10500 m of cable. ``L`` and ``square`` have sizes of their own and do not use
+it. A dense cable can be thinned with :func:`~pynetdesign.modelling.io.decimate_geometry`:
 
 .. code-block:: python
 

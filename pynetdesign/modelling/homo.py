@@ -147,8 +147,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         Array of computed detectable minimum moment magnitudes on the grid, if return_stations = False
     Mw_min_stations : :obj:`numpy.ndarray`
         Array of computed minimum moment magnitudes for individual stations, if return_stations = True
-        Mw_min_stations is of shape (2, npairs) where npairs is a number of of source-grid pairs
-        determined from station_coords and grid_coords. First dimension corresponds to P and S waves.
+        Mw_min_stations is of shape (2, n_grid_points, n_stations). First dimension corresponds to P and S waves.
 
     Raises
     ------

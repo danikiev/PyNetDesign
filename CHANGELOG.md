@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plt_style='imshow'` of `plot_sensitivity_slice` and `plot_sensitivity_comparison` shows each magnitude at its node also if the steps of a coordinate vector are uneven (#38). All cells had the same size, so a map with nodes at the depths of 50, 100, 200, 400, 800 and 1600 m showed the magnitude of 200 m at 800 m. Maps with even steps do not change
 - `plot_stations_view` shows a vertical cable or a line of stations without grid points (#38). The margin of the axes was 10 % of the range of the coordinate, which is zero there, so the figure was empty
 - a source archive of GitHub or Zenodo, which has no git data, can be installed and computes DAS cases (#39). The build stopped because the version was unknown, and with a version set by hand, the package lacked the table of the gauge response, so every run with a DAS cable stopped with a `FileNotFoundError`
+- example 03.1 compares the DAS cable with three-component stations at the same places (#40). Its maps with and without directionality were identical, because the functions take the directionality of a DAS cable into account in both parts
+- the descriptions of latitudes and longitudes and of the units of strain and strain rate in `read_geometry`, and of the shape of the results of the individual stations in `mag_sensitivity_grid` (#40). The parameters of `generate_geometry`, with what `cable_length` means for each layout, and the order of the axes of `sens_data` in `plot_sensitivity_slice` are now described, and the installation in the README has the missing step `cd PyNetDesign`
 
 ## [v1.1.0] - 2026-10-12
 

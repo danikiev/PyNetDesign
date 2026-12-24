@@ -41,6 +41,7 @@ First clone the git repository using
 
 ```sh
 git clone https://github.com/danikiev/PyNetDesign.git
+cd PyNetDesign
 ```
 
 ### Install

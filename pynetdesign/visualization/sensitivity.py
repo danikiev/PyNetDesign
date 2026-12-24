@@ -32,7 +32,11 @@ def plot_sensitivity_slice(sens_data: np.ndarray,
     Parameters
     ----------
     sens_data : :obj:`numpy.ndarray`
-        Data for sensitivity map
+        Data for sensitivity map: the magnitudes at the n1 * n2 grid nodes as an array of shape
+        (n1, n2), where n1 and n2 are the lengths of the first and the second coordinate vector
+        that are given, in the order xi, yi, zi. A one-dimensional array has the same order,
+        that of :func:`~pynetdesign.modelling.utils.generate_grid`. With n1 = n2, exchanged
+        axes can not be noticed.
     xi : :obj:`numpy.ndarray`, optional
         Vector of x coordinates for sensitivity
     yi : :obj:`numpy.ndarray`, optional
@@ -308,7 +312,7 @@ def plot_sensitivity_comparison(sensitivity_data: list,
     Parameters
     ----------
     sensitivity_data : :obj:`list`
-        Data of each slice, all for the same coordinate vectors
+        Data of each slice, all for the same coordinate vectors, as for :func:`plot_sensitivity_slice`
     panel_titles : :obj:`list`
         Title of each slice
     xi : :obj:`numpy.ndarray`, optional

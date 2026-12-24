@@ -142,28 +142,37 @@ print(f"Computation time: {end_time - start_time} seconds")
 ###############################################################################
 # Compute magnitude sensitivity without directionality correction
 # ---------------------------------------------------------------
+#
+# The functions take the directionality of a DAS geometry into account automatically:
+# the motion is projected onto the fiber, and the gauge response applies. To leave both
+# out, this part gives them only the coordinates of the channels, so that every channel
+# counts as a three-component station with the same minimum amplitude.
 
+station_coords = geometry_df[['X', 'Y', 'Z']].to_numpy()
 
 # Compute magnitude sensitivity for the planes for P 
 print("Computing magnitude sensitivity on planes for P wave...")
 start_time = time()
 X_slice_mag_sens_stations_p = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points, 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_p=min_amps_p, 
                                                                min_stations_p=min_stations_p,
                                                                f_p=frequency,
                                                                wave_mode='P')
 Y_slice_mag_sens_stations_p = pndmod.homo.mag_sensitivity_grid(grid_coords=Y_plane_points,                                                                 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_p=min_amps_p, 
                                                                min_stations_p=min_stations_p,
                                                                f_p=frequency,
                                                                wave_mode='P')
 Z_slice_mag_sens_stations_p = pndmod.homo.mag_sensitivity_grid(grid_coords=Z_plane_points,                                                                 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_p=min_amps_p, 
                                                                min_stations_p=min_stations_p,
                                                                f_p=frequency,
@@ -177,21 +186,24 @@ print("Computing magnitude sensitivity on planes for S wave...")
 start_time = time()
 X_slice_mag_sens_stations_s = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points, 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_s=min_amps_s, 
                                                                min_stations_s=min_stations_s,
                                                                f_s=frequency,
                                                                wave_mode='S')
 Y_slice_mag_sens_stations_s = pndmod.homo.mag_sensitivity_grid(grid_coords=Y_plane_points, 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_s=min_amps_s, 
                                                                min_stations_s=min_stations_s,
                                                                f_s=frequency,
                                                                wave_mode='S') 
 Z_slice_mag_sens_stations_s = pndmod.homo.mag_sensitivity_grid(grid_coords=Z_plane_points, 
                                                                velocity_df=velocity_df,
-                                                               geometry_df=geometry_df,
+                                                               station_coords=station_coords,
+                                                               amps_type=geometry_df.attrs['noise_type'],
                                                                min_amps_s=min_amps_s, 
                                                                min_stations_s=min_stations_s,
                                                                f_s=frequency,
@@ -204,7 +216,8 @@ print("Computing magnitude sensitivity on planes for P and S waves...")
 start_time = time()
 X_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=X_plane_points,
                                                                 velocity_df=velocity_df,
-                                                                geometry_df=geometry_df,
+                                                                station_coords=station_coords,
+                                                                amps_type=geometry_df.attrs['noise_type'],
                                                                 min_amps_p=min_amps_p, 
                                                                 min_amps_s=min_amps_s, 
                                                                 min_stations_p=min_stations_p,
@@ -215,7 +228,8 @@ X_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=X_pl
                                                                 
 Y_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=Y_plane_points, 
                                                                 velocity_df=velocity_df,
-                                                                geometry_df=geometry_df,
+                                                                station_coords=station_coords,
+                                                                amps_type=geometry_df.attrs['noise_type'],
                                                                 min_amps_p=min_amps_p, 
                                                                 min_amps_s=min_amps_s, 
                                                                 min_stations_p=min_stations_p,
@@ -226,7 +240,8 @@ Y_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=Y_pl
 
 Z_slice_mag_sens_stations_ps = pndmod.homo.mag_sensitivity_grid(grid_coords=Z_plane_points, 
                                                                 velocity_df=velocity_df,
-                                                                geometry_df=geometry_df,
+                                                                station_coords=station_coords,
+                                                                amps_type=geometry_df.attrs['noise_type'],
                                                                 min_amps_p=min_amps_p, 
                                                                 min_amps_s=min_amps_s, 
                                                                 min_stations_p=min_stations_p,
@@ -380,7 +395,7 @@ Z_slice_mag_sens_stations_st_dir_s = pndmod.core.get_mag_sensitivity(grid_coords
 end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
-# Compute magnitude sensitivity for the planes for S 
+# Compute magnitude sensitivity for the planes for P and S
 print("Computing magnitude sensitivity on planes with correction for station directionality for P and S waves...")
 start_time = time()
 X_slice_mag_sens_stations_st_dir_ps = pndmod.core.get_mag_sensitivity(grid_coords=X_plane_points, 
@@ -401,6 +416,24 @@ Z_slice_mag_sens_stations_st_dir_ps = pndmod.core.get_mag_sensitivity(grid_coord
 end_time = time()
 print(f"Computation time: {end_time - start_time} seconds")
 
+###############################################################################
+# Difference between the two results
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+#
+# The directionality raises the detectable magnitudes at every grid point, and most
+# where a wave leaves little strain along the fiber: for P waves that arrive across the
+# fiber, and for S waves that arrive along it or across it. A channel records no S wave
+# that arrives exactly along the fiber, so a grid point on the axis of the cable has no
+# detectable magnitude for S waves.
+
+for wave, without_directionality, with_directionality in (
+        ('P', (X_slice_mag_sens_stations_p, Y_slice_mag_sens_stations_p, Z_slice_mag_sens_stations_p),
+         (X_slice_mag_sens_stations_st_dir_p, Y_slice_mag_sens_stations_st_dir_p, Z_slice_mag_sens_stations_st_dir_p)),
+        ('S', (X_slice_mag_sens_stations_s, Y_slice_mag_sens_stations_s, Z_slice_mag_sens_stations_s),
+         (X_slice_mag_sens_stations_st_dir_s, Y_slice_mag_sens_stations_st_dir_s, Z_slice_mag_sens_stations_st_dir_s))):
+    increase = np.concatenate(with_directionality) - np.concatenate(without_directionality)
+    print(f"{wave} waves: the detectable magnitudes increase by {np.nanmin(increase):.2f} to {np.nanmax(increase):.2f}, "
+          f"median {np.nanmedian(increase):.2f}")
 
 #%%
 

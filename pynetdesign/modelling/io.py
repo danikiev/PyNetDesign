@@ -425,10 +425,12 @@ def read_geometry(file_path: str) -> pd.DataFrame:
     - The function handles whitespace and tabs as delimiters. The encoding of the file is UTF-8.
     - It recognizes and converts units for coordinate columns (m, km, cm, mm, ft, in).
     - For the NoiseLevel column, it recognizes units: m (displacement), m/s (velocity),
-      m/s^2 (acceleration), and 1/s (strain).
+      m/s^2 (acceleration), 1/s (strain rate), and strain, 1, units, none or ε (strain).
     - A receiver without a noise level (``NaN``), such as a dead channel of a DAS cable,
       records nothing. The function warns about such receivers.
     - The 'Z' column is converted to represent depth (negative of elevation).
+    - The rows of a DAS cable must follow the cable, because the direction of the fiber at a
+      channel comes from the channels next to it.
     - The 'Name' column, if present, is interpreted as strings.
     - The 'Surface' column, if present, is a weight in [0, 1] marking receivers at the
       free surface, where a fractional value blends between no amplification and full
@@ -440,7 +442,8 @@ def read_geometry(file_path: str) -> pd.DataFrame:
       'Latitude/Northing' or
       'Latitude(WGS84)/Northing(m)' are read from the file. These combined columns are read
       as meters, and the function warns if their values look like degrees.
-    - For Latitude and Longitude conversion to m is not implemented, inputs are treated as meters
+    - 'Latitude(WGS84)' and 'Longitude(WGS84)' are converted to local coordinates in meters
+      relative to their mean position, with :func:`global2local`.
     - The function will raise an error if any unknown columns are present in the input file.
 
 

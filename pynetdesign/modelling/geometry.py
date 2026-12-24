@@ -58,7 +58,83 @@ def generate_geometry(
     behavior: dict = None,
     seed: int = 42,
 ):
-    """Generate a DAS geometry file in PyNetDesign tab-delimited format."""
+    r"""
+    Generate a DAS geometry file in PyNetDesign tab-delimited format.
+
+    Distances and coordinates are in metres and angles in degrees. X points to the east
+    and Y to the north; an azimuth is measured clockwise from the north.
+
+    Parameters
+    ----------
+    mode : :obj:`str`
+        Layout of the cable: ``'borehole'``, ``'surface'`` or ``'darkfiber'``.
+    center_x, center_y : :obj:`float`, optional, default: 0
+        Position of the wellhead of a borehole, or of the center of the other layouts.
+        For ``'L'``, the center of the arm along X.
+    spacing : :obj:`float`, optional, default: 10
+        Distance between the channels along the cable. The last channel is at the end of
+        the cable, also at a smaller distance.
+    noise_level : :obj:`float`, optional, default: 5e-5
+        Noise level of the channels, a strain rate (1/s).
+    gauge_length : :obj:`float`, optional, default: 10
+        Gauge length.
+    cable_length : :obj:`float`, optional, default: 5000
+        Size of the layout. It is the length of the cable only in a borehole and for
+        ``surface_shape='line'``; otherwise, the cable is longer. For ``'zigzag'``, it is
+        the extent along X, in whole segments of ``zigzag_segment_length``. For
+        ``'double_line'``, it is the length of each line. For ``'darkfiber'``, it is the
+        length of the cable without its oscillations. ``'L'`` and ``'square'`` do not
+        use it.
+    start_depth : :obj:`float`, optional, default: 0
+        Borehole: distance along the well from the wellhead to the first channel.
+    azimuth : :obj:`float`, optional, default: 0
+        Borehole: azimuth of the well.
+    dip : :obj:`float`, optional, default: 90
+        Borehole: angle of the well below the horizontal, 90 for a vertical well.
+    surface_noise : :obj:`float`, optional, default: None (``noise_level``)
+        Borehole: noise level of the channels above ``noise_decay_depth``.
+    noise_decay_depth, noise_low_depth : :obj:`float`, optional, default: 150 and 200
+        Borehole: depths between which the noise level changes from ``surface_noise`` to
+        ``noise_level``, linearly in its logarithm.
+    depth : :obj:`float`, optional, default: 0
+        Surface and dark fiber: depth of the cable.
+    surface_shape : :obj:`str`, optional, default: 'zigzag'
+        Surface: ``'line'`` along X, ``'zigzag'`` along X, ``'L'``, ``'square'``, or
+        ``'double_line'``, two lines along X with a connection at one end.
+    zigzag_amplitude : :obj:`float`, optional, default: 500
+        Surface: distance of the corners of the zigzag from its axis.
+    zigzag_segment_length : :obj:`float`, optional, default: 1000
+        Surface: distance between the corners of the zigzag along X.
+    l_arm_x, l_arm_y : :obj:`float`, optional, default: 3000
+        Surface: lengths of the arms of the L along X and Y.
+    rect_width, rect_height : :obj:`float`, optional, default: 3000
+        Surface: sides of the square along X and Y.
+    double_line_separation : :obj:`float`, optional, default: 500
+        Surface: distance between the two lines.
+    start : :obj:`dict`, optional
+        Dark fiber: the first segment, with the keys ``'start_x'`` and ``'start_y'`` (its
+        start, in place of the center of the layout), ``'azimuth'`` (default 90),
+        ``'behavior'`` (``'sinusoid'``, the default, or ``'straight'``),
+        ``'sinusoid_amplitude'`` and ``'sinusoid_period'`` of its oscillations (500 and
+        2000), and ``'amp_variation_amplitude'`` and ``'amp_variation_period'`` of the
+        change of their amplitude (200 and 3000).
+    turns : :obj:`dict`, optional
+        Dark fiber: the new azimuth at each turn, with the distance of the turn from the
+        start, along the cable without its oscillations, as the key. By default, 0, 90 and
+        0 at one, two and three quarters of ``cable_length``.
+    behavior : :obj:`dict`, optional
+        Dark fiber: the behavior of the segment after each turn, with the keys of
+        ``turns``: ``'straight'``, ``'sinusoid'``, or a dictionary with the keys of
+        ``start`` from ``'behavior'`` on. By default, that of the first segment.
+    seed : :obj:`int`, optional, default: 42
+        Dark fiber: seed of the random phases of the change of the amplitude.
+
+    Returns
+    -------
+    lines : :obj:`list` of :obj:`str`
+        The header and one line for each channel, for
+        :func:`~pynetdesign.modelling.io.save_geometry`.
+    """
     if mode == 'borehole':
         coords = generate_borehole_geometry(
             center_x,
@@ -137,7 +213,7 @@ def generate_borehole_geometry(
     azimuth: float,
     dip: float,
 ):
-    """Generate borehole DAS channel coordinates."""
+    """Generate borehole DAS channel coordinates (x, y, elevation), see :func:`generate_geometry`."""
     measured_depths = start_depth + _build_sample_distances(cable_length, spacing)
 
     dip_rad = np.radians(dip)
@@ -171,7 +247,7 @@ def generate_surface_geometry(
     rect_height: float,
     double_line_separation: float,
 ):
-    """Generate surface DAS channel coordinates."""
+    """Generate surface DAS channel coordinates (x, y, elevation), see :func:`generate_geometry`."""
     if shape == 'line':
         waypoints = _surface_line(center_x, center_y, cable_length)
     elif shape == 'zigzag':
@@ -210,7 +286,7 @@ def generate_darkfiber_geometry(
     behavior: dict = None,
     seed: int = 42,
 ):
-    """Generate a continuous dark-fiber cable path."""
+    """Generate the channel coordinates (x, y, elevation) of a dark-fiber cable, see :func:`generate_geometry`."""
     rng = np.random.RandomState(seed)
     start_segment = _normalize_darkfiber_start(start)
 
