@@ -207,13 +207,13 @@ single, any_, all_ = (point_modes[gd_mode]['P'][0] for gd_mode in gd_modes)
 ax.plot(min_stations, single, 's', mfc='white', mec='0.3', mew=2, ms=9, zorder=6)
 ax.annotate(f"all: the largest, $M_w$ {all_:.2f}", xy=(own_numbers['DAS_2'], all_),
             xytext=(16, all_ - 0.2), color=ink, arrowprops=arrow, va='center')
-ax.annotate(f"any: the smallest, $M_w$ {any_:.2f}", xy=(own_numbers['Stations'], any_),
-            xytext=(1.15, any_ + 0.22), color=ink, arrowprops=arrow, va='center')
+ax.annotate(f"any: the smallest, $M_w$ {any_:.2f}", xy=(own_numbers['DAS_1'], any_),
+            xytext=(14, any_ - 0.1), color=ink, arrowprops=arrow, va='center')
 ax.annotate(f"single: receiver {min_stations} of all, $M_w$ {single:.2f}", xy=(min_stations, single),
-            xytext=(5.5, single - 0.12), color=ink, arrowprops=arrow, va='center')
+            xytext=(4, single - 0.15), color=ink, arrowprops=arrow, va='center')
 ax.set_xscale('log')
 ax.set_xlim(1, pooled.size * 1.05)
-ax.set_ylim(pooled[0] - 0.12, pooled[-1] + 0.42)
+ax.set_ylim(pooled[0] - 0.22, pooled[-1] + 0.42)
 ax.set_xlabel('receivers, sorted from the most sensitive')
 ax.set_ylabel('smallest $M_w$ that the receiver records (P)')
 ax.set_title('(a) One grid point: X = 2500 m, Y = 0 m, Z = 2000 m', loc='left')
@@ -285,22 +285,22 @@ plt.show()
 #   receiver. The gray band gives those of all receivers together. The dot on a
 #   curve is the detectable magnitude of the geometry with its own number of
 #   receivers: the 3rd station and the 10th channel of a cable. ``'single'``
-#   takes the 3rd receiver of all receivers (square), ``'any'`` the smallest dot
-#   and ``'all'`` the largest dot.
+#   takes the 3rd receiver of all receivers (square), ``'any'`` the smallest dot,
+#   here that of DAS_1, and ``'all'`` the largest dot, that of DAS_2.
 # * Panel (b): along a horizontal line across both cables at the depth of
 #   2000 m, the coloured curves give the detectable magnitude of each geometry.
-#   ``'any'`` (dashed) follows the lowest curve, here that of the stations, and
-#   ``'all'`` (gray band) the highest curve. ``'single'`` (dotted) is the same
-#   as ``'any'`` along most of the line. Near DAS_1, it lies below all curves,
-#   because the 3 most sensitive receivers there are 2 stations and a channel
-#   of DAS_1.
+#   ``'any'`` (dashed) follows the lowest curve: near a cable that of the cable,
+#   and else that of the stations. ``'all'`` (gray band) follows the highest
+#   curve. ``'single'`` (dotted) is the same as ``'any'`` along most of the line.
+#   Near a cable, it lies below all curves, because any 3 receivers are enough,
+#   for example 3 channels of the cable, which needs 10 of them alone.
 # * Panel (c): the detection by every geometry needs about one magnitude unit
 #   more than the detection by one network. The difference is smallest between
 #   the cables, where both cables are near the event.
 # * Panel (d): ``'any'`` gives the magnitude of ``'single'`` in most cells,
-#   because the 3 stations detect the event alone. Below DAS_1, ``'single'``
-#   counts channels of the cable and stations together, but ``'any'`` does not,
-#   so ``'any'`` gives a larger magnitude there.
+#   because the 3 stations detect the event alone. Near and below DAS_1, any 3
+#   channels or stations are enough for ``'single'``, but ``'any'`` needs 10
+#   channels or all 3 stations, so it gives a larger magnitude there.
 
 #%%
 

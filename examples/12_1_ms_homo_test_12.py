@@ -225,10 +225,10 @@ plt.show()
 # * Panel (b): along a horizontal line across the axis of the cable, the gray
 #   band gives ``'P and S'``, which follows the upper of the two curves, and the
 #   dashed line gives ``'P or S'``, which follows the lower one. Near the axis
-#   (shaded), P has the smaller detectable magnitude: the S wave travels almost
-#   along the fiber, and its polarization is almost perpendicular to it. On the
-#   axis, no channel records S, so ``'P and S'`` gives no magnitude, and
-#   ``'P or S'`` gives that of P.
+#   (shaded), P has the smaller detectable magnitude: the closer the direction of
+#   the waves is to that of the fiber, the more a P wave stretches the fiber and
+#   the less an S wave does. On the axis, no channel records S, so ``'P and S'``
+#   gives no magnitude, and ``'P or S'`` gives that of P.
 # * Panel (c): on the slice through the axis of the cable, ``'P or S'`` takes
 #   S in most cells. It takes P in a cone below the cable, and P alone on the
 #   axis (pink), where ``'P and S'`` gives no magnitude.

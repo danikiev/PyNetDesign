@@ -80,6 +80,8 @@ class TestTable:
             # The table holds G at its nodes
             np.testing.assert_allclose(response(DAS_RECORD_X[i][:, None], DAS_RECORD_Y[j][None, :], record),
                                        again[record], rtol=1e-12)
+        with np.load(DAS_RECORD_TABLE_FILE) as table:
+            np.testing.assert_allclose(table['pulse_peak'][:, i], again['pulse_peak'], rtol=1e-12)
 
     def test_interpolation_between_the_nodes(self):
         i = np.arange(3, 112, 12)

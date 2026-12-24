@@ -103,7 +103,7 @@ Q_s = velocity_df.at[0,'Qs']
 print("density, v_p, Q_p, v_s, Q_s:",density,v_p,Q_p,v_s,Q_s)
 
 # Specify source parameters
-frequency = None # Automatic peak frequency computation
+frequency = None # Pulse of the event with a corner frequency of 100 Hz
 
 # Minimum S/N for detection on individual channel
 min_SNR_p = 2

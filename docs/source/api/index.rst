@@ -161,6 +161,7 @@ Detectability and receiver response
    das_gauge_lengths
    das_record_response
    das_record_table
+   pulse_peak
    geometry_requires_receiver_projection
    get_ray_station_directionality
 

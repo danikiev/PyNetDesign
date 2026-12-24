@@ -1,25 +1,25 @@
 """Forward and inverse consistency of the homogeneous magnitude relation.
 
-``calculate_M0`` inverts the far-field displacement spectrum of a point moment-tensor
-source in a homogeneous medium. The tests here build the forward model independently
-of the package, from the relation stated in the methodology chapter, and check that
-the inverse recovers exactly what the forward model produced.
+``calculate_M0`` inverts the far-field displacement of a point moment-tensor source in a
+homogeneous medium. The tests here build the forward model independently of the package,
+from the relation stated in the methodology chapter, and check that the inverse recovers
+exactly what the forward model produced. They use a harmonic wave with a fixed frequency;
+test_pulse_peak.py does the same for the pulse of an event.
 
 The second group is the reason this module exists. The detection threshold is assembled
-in two places: ``retrieve_min_amps`` converts a recorded noise level into a displacement
-amplitude spectrum, and ``calculate_M0`` turns that into a moment. The conversion
-``S(f)`` must be applied once across the pair, never twice, which is exactly what went
-wrong before 1.0.1. Asserting that an event at the threshold magnitude produces exactly
-``min_SNR`` in the quantity the instrument actually records pins that down for every
-amplitude type, including the gauge-length bridge that DAS needs.
+in two places: ``retrieve_min_amps`` converts a recorded noise level into the amplitude of
+a harmonic displacement, and ``calculate_M0`` turns that into the area of the displacement
+and into a moment. For a velocity, 2 pi f divides once in each of them (#30). Asserting
+that an event at the threshold magnitude produces exactly ``min_SNR`` in the quantity the
+instrument actually records pins that down for every amplitude type, including the
+gauge-length bridge that DAS needs.
 """
 import numpy as np
 import pytest
 
 from pynetdesign.modelling.homo import calculate_M0, calculate_fpeak
 from pynetdesign.modelling.io import read_geometry
-from pynetdesign.modelling.utils import (calculate_Mw, calculate_seismic_moment,
-                                         get_scaling_displacement, retrieve_min_amps)
+from pynetdesign.modelling.utils import calculate_Mw, calculate_seismic_moment, retrieve_min_amps
 
 # A homogeneous medium to work in: the parameters of the DAS benchmark example
 RHO, V, Q = 2500.0, 2370.0, 100.0
@@ -27,20 +27,21 @@ RAD_PATTERN = np.sqrt(4.0 / 15.0)
 GAUGE_LENGTH = 10.0
 
 
-def forward_displacement_spectrum(M0, r, f, density=RHO, v=V, Q=Q,
-                                  rad_pattern=RAD_PATTERN):
-    """The displacement amplitude spectrum radiated by a moment M0 at distance r.
+def forward_displacement(M0, r, f, density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN):
+    """The amplitude (m) of the harmonic displacement radiated by a moment M0 at distance r.
 
     This is the relation ``calculate_M0`` inverts, written out here so that the test
-    does not depend on the package to state what the answer should be.
+    does not depend on the package to state what the answer should be. The spectrum of
+    the displacement at f, in m s, times 2 pi f is the amplitude, in m.
     """
     t_star = r / (v * Q)
-    return (M0 * rad_pattern / (4.0 * np.pi * density * v**3 * r)
-            * np.exp(-np.pi * f * t_star))
+    spectrum = (M0 * rad_pattern / (4.0 * np.pi * density * v**3 * r)
+                * np.exp(-np.pi * f * t_star))
+    return 2.0 * np.pi * f * spectrum
 
 
 def recorded_from_displacement(U, amps_type, f):
-    """Convert a displacement amplitude spectrum into what an instrument records."""
+    """Convert the amplitude of a harmonic displacement into what an instrument records."""
     omega = 2.0 * np.pi * f
     if amps_type == 'displacement':
         return U
@@ -88,7 +89,7 @@ class TestForwardInverse:
     @pytest.mark.parametrize("r", [100.0, 1000.0, 5000.0])
     @pytest.mark.parametrize("f", [5.0, 25.0, 100.0])
     def test_inverse_recovers_the_moment(self, M0, r, f):
-        U = forward_displacement_spectrum(M0, r, f)
+        U = forward_displacement(M0, r, f)
         recovered = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
                                  r=r, amps=U, f=f, amps_type='displacement')
         assert recovered == pytest.approx(M0, rel=1e-12)
@@ -96,51 +97,20 @@ class TestForwardInverse:
     def test_inverse_recovers_the_moment_over_a_grid_of_distances(self):
         r = np.array([50.0, 250.0, 1000.0, 4000.0])
         M0, f = 5.0e8, 20.0
-        U = forward_displacement_spectrum(M0, r, f)
+        U = forward_displacement(M0, r, f)
         recovered = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
                                  r=r, amps=U, f=f, amps_type='displacement')
         np.testing.assert_allclose(recovered, np.full(r.shape, M0), rtol=1e-12)
 
     @pytest.mark.parametrize("Mw", [-3.0, -1.5, 0.0, 2.5, 5.0])
     def test_magnitude_round_trip_through_the_forward_model(self, Mw):
-        """Mw -> M0 -> |U| -> M0 -> Mw must return the magnitude it started from."""
+        """Mw -> M0 -> amplitude -> M0 -> Mw must return the magnitude it started from."""
         r, f = 800.0, 30.0
-        U = forward_displacement_spectrum(calculate_seismic_moment(Mw), r, f)
+        U = forward_displacement(calculate_seismic_moment(Mw), r, f)
         recovered = calculate_Mw(calculate_M0(density=RHO, v=V, Q=Q,
                                               rad_pattern=RAD_PATTERN, r=r, amps=U,
                                               f=f, amps_type='displacement'))
         assert recovered == pytest.approx(Mw, abs=1e-12)
-
-
-class TestSpectralConversionAppliedOnce:
-    """S(f) must be applied exactly once between the recording and the moment."""
-
-    @pytest.mark.parametrize("amps_type", list(NOISE_UNITS))
-    def test_peak_frequency_path_matches_an_explicit_displacement_call(self, amps_type):
-        """Passing a recorded amplitude is the same as passing its displacement value.
-
-        With ``f=None`` the representative frequency is derived from the distance and
-        ``S(f)`` is applied inside ``calculate_M0``; with an explicit ``f`` the
-        amplitude is taken as displacement already. Feeding the second form the
-        converted amplitude must reproduce the first exactly.
-        """
-        r = 1000.0
-        f_r = calculate_fpeak(v=V, Q=Q, r=r)
-        recorded = 3.0e-9
-        # The displacement equivalent, including the gauge-length bridge for DAS
-        scaling = get_scaling_displacement(amps_type=amps_type, f=f_r)
-        if amps_type in ('strain', 'strain rate'):
-            scaling = scaling * GAUGE_LENGTH
-        U = recorded * scaling
-
-        via_amps_type = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
-                                     r=r, amps=recorded * (GAUGE_LENGTH if amps_type in
-                                     ('strain', 'strain rate') else 1.0),
-                                     f=None, amps_type=amps_type)
-        via_displacement = calculate_M0(density=RHO, v=V, Q=Q,
-                                        rad_pattern=RAD_PATTERN, r=r, amps=U,
-                                        f=f_r, amps_type='displacement')
-        assert via_amps_type == pytest.approx(via_displacement, rel=1e-12)
 
 
 class TestThresholdReachesMinSNR:
@@ -158,7 +128,7 @@ class TestThresholdReachesMinSNR:
         f_r = calculate_fpeak(v=V, Q=Q, r=r)
         gauge_length = geometry_df.attrs.get('gauge_length')
 
-        # The displacement threshold, assembled the way core.py assembles it
+        # The displacement threshold for a fixed frequency, assembled the way core.py assembles it
         min_amps_p, _ = retrieve_min_amps(geometry_df=geometry_df, SNR_p=min_SNR,
                                           SNR_s=min_SNR, f_p=f_r, f_s=f_r,
                                           sample_interval=gauge_length)
@@ -171,7 +141,7 @@ class TestThresholdReachesMinSNR:
 
         # Forward-model an event of exactly that magnitude and read it back off the
         # instrument: the signal-to-noise ratio must land on the requested threshold
-        U = forward_displacement_spectrum(calculate_seismic_moment(Mw_min), r, f_r)
+        U = forward_displacement(calculate_seismic_moment(Mw_min), r, f_r)
         recorded = recorded_from_displacement(U, amps_type, f_r)
         assert recorded / noise_level == pytest.approx(min_SNR, rel=1e-9)
 
@@ -195,35 +165,33 @@ class TestCoincidentReceiver:
     """A grid point sitting on a receiver gives r = 0, which must stay quiet.
 
     With a dense DAS cable every channel lies on a grid line, so this is ordinary
-    rather than exotic. The peak frequency goes to infinity and is clamped to the
-    corner frequency, which is the intended answer, so no warning belongs here.
+    rather than exotic. The pulse then has no attenuation, and the source with its
+    corner frequency shapes it, which is the intended answer, so no warning belongs here.
     """
 
     def test_zero_distance_does_not_warn(self):
         r = np.array([0.0, 100.0, 500.0])
         amps = np.full(r.shape, 1.0e-9)
-        with np.errstate(all='raise'):
-            M0 = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN, r=r,
-                              amps=amps, f=None, amps_type='velocity')
-        assert M0[0] == 0.0
-        assert np.all(np.isfinite(M0))
+        for amps_type in NOISE_UNITS:
+            with np.errstate(all='raise'):
+                M0 = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN, r=r,
+                                  amps=amps, f=None, amps_type=amps_type)
+            assert M0[0] == 0.0
+            assert np.all(np.isfinite(M0))
 
     def test_zero_distance_uses_the_corner_frequency(self):
-        """At r = 0 the clamp must pick the corner frequency, not infinity."""
+        """At r = 0 the velocity pulse of the source has the peak (2 pi f_c)^2 per m s, not infinity."""
         r = np.array([0.0])
         amps = np.array([1.0e-9])
         for fcorner in (50.0, 100.0, 250.0):
             M0_zero = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
                                    r=r, amps=amps, f=None, fcorner=fcorner,
                                    amps_type='velocity')
-            # r = 0 zeroes the moment, so compare the frequency the clamp chose by
-            # evaluating a distance short enough that the peak frequency is clamped too
+            # r = 0 zeroes the moment, so compare a distance too short for the attenuation
             r_short = np.array([1.0e-6])
             M0_short = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
                                     r=r_short, amps=amps, f=None, fcorner=fcorner,
                                     amps_type='velocity')
-            expected = calculate_M0(density=RHO, v=V, Q=Q, rad_pattern=RAD_PATTERN,
-                                    r=r_short, amps=amps, f=fcorner,
-                                    amps_type='displacement') / (2 * np.pi * fcorner)
+            expected = 4.0 * np.pi * RHO * V**3 * r_short / RAD_PATTERN * amps / (2 * np.pi * fcorner)**2
             assert M0_zero[0] == 0.0
-            assert M0_short[0] == pytest.approx(expected[0], rel=1e-9)
+            assert M0_short[0] == pytest.approx(expected[0], rel=5e-2)

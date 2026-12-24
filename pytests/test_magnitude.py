@@ -1,9 +1,9 @@
 """Tests for the magnitude / seismic-moment relations.
 
-The closed-form checks in this module guard against the regression reported in
-issue #3, where ``calculate_M0`` applied the amplitude-to-displacement spectral
-conversion twice and therefore underestimated the seismic moment by a factor of
-``2 * pi * f``.
+The closed form in this module is that of a harmonic wave with a fixed frequency f. The
+seismic moment follows from the area under a displacement pulse, in m s, and for a harmonic
+wave with the displacement amplitude u, u / (2 pi f) takes its place (#30). The pulse of an
+event, the default without a fixed frequency, is tested in test_pulse_peak.py.
 """
 import numpy as np
 import pandas as pd
@@ -25,74 +25,32 @@ RAD_P = 0.52
 
 
 def m0_closed_form(density, v, Q, rad_pattern, r, u, f):
-    """M0 = (4 pi rho v^3 r / |R|) * |U(f)| * exp(pi f t*), with t* = r / (v Q).
+    """M0 = (4 pi rho v^3 r / |R|) * u / (2 pi f) * exp(pi f t*), with t* = r / (v Q).
 
     Written out independently of the package so that it cannot drift with it.
     """
     t_star = r / (v * Q)
-    return 4.0 * np.pi * density * v**3 * r / rad_pattern * u * np.exp(np.pi * f * t_star)
+    return 4.0 * np.pi * density * v**3 * r / rad_pattern * u / (2.0 * np.pi * f) * np.exp(np.pi * f * t_star)
 
 
 class TestCalculateM0:
     def test_matches_closed_form_explicit_frequency(self):
-        """The core relation, with the representative frequency supplied."""
+        """The core relation, with a fixed frequency."""
         r, u, f = 1000.0, 1e-9, 10.0
         expected = m0_closed_form(RHO, VP, QP, RAD_P, r, u, f)
         actual = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
                               r=r, amps=u, f=f, amps_type='displacement')
         assert actual == pytest.approx(expected, rel=1e-12)
 
-    def test_no_spurious_two_pi_f_factor(self):
-        """Regression guard for issue #3.
-
-        The buggy implementation returned ``expected / (2 * pi * f)``. Assert the
-        ratio is one and, explicitly, that it is not ``2 * pi * f``.
-        """
-        r, u, f = 1000.0, 1e-9, 10.0
-        expected = m0_closed_form(RHO, VP, QP, RAD_P, r, u, f)
-        actual = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
-                              r=r, amps=u, f=f, amps_type='displacement')
-        ratio = expected / actual
-        assert ratio == pytest.approx(1.0, rel=1e-12)
-        assert ratio != pytest.approx(2.0 * np.pi * f, rel=1e-6)
-
-    def test_peak_frequency_path_below_corner(self):
-        """With f=None and f_peak below the corner, pi*f_peak*t* == 1 exactly,
-        so the attenuation term collapses to Euler's number."""
-        r, u = 5000.0, 1e-9          # f_peak = vQ/(pi r) = 27.4 Hz < 100 Hz
-        f_peak = VP * QP / (np.pi * r)
-        assert f_peak < 100.0
-        expected = 4.0 * np.pi * RHO * VP**3 * r / RAD_P * u * np.e
-        actual = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
-                              r=r, amps=u, f=None, amps_type='displacement')
-        assert actual == pytest.approx(expected, rel=1e-12)
-
-    def test_peak_frequency_path_clamped_at_corner(self):
-        """Close to the receiver the peak frequency is clamped to the corner."""
-        r, u, fcorner = 500.0, 1e-9, 100.0
-        assert VP * QP / (np.pi * r) > fcorner
-        expected = m0_closed_form(RHO, VP, QP, RAD_P, r, u, fcorner)
-        actual = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
-                              r=r, amps=u, f=None, fcorner=fcorner,
-                              amps_type='displacement')
-        assert actual == pytest.approx(expected, rel=1e-12)
-
-    def test_explicit_and_automatic_paths_agree(self):
-        """Supplying f explicitly must match the automatic path evaluated at the
-        same frequency. The two paths scale the amplitudes in different places,
-        so this pins them together."""
-        r = 5000.0
-        f_peak = VP * QP / (np.pi * r)
-        noise_velocity = 5e-9
-        # automatic path: raw velocity amplitude, converted inside calculate_M0
-        auto = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
-                            r=r, amps=noise_velocity, f=None,
-                            amps_type='velocity')
-        # explicit path: amplitude pre-converted to a displacement spectrum
-        u = noise_velocity * get_scaling_displacement(amps_type='velocity', f=f_peak)
-        explicit = calculate_M0(density=RHO, v=VP, Q=QP, rad_pattern=RAD_P,
-                                r=r, amps=u, f=f_peak, amps_type='displacement')
-        assert auto == pytest.approx(explicit, rel=1e-12)
+    @pytest.mark.parametrize("fcorner", [None, 20.0])
+    def test_pulse_without_attenuation(self, fcorner):
+        """Without a fixed frequency, the wave is the pulse u(t) = w^2 t exp(-w t) of an event with the area 1 m s,
+        w = 2 pi f_c, whose displacement has the peak w / e and whose velocity has the peak w^2."""
+        r, amplitude, w = 1000.0, 1e-9, 2.0 * np.pi * (fcorner or 100.0)
+        for amps_type, peak, rel in (('displacement', w / np.e, 1e-3), ('velocity', w**2, 5e-2)):
+            actual = calculate_M0(density=RHO, v=VP, Q=1e9, rad_pattern=RAD_P, r=r, amps=amplitude, fcorner=fcorner,
+                                  amps_type=amps_type)
+            assert actual == pytest.approx(4.0 * np.pi * RHO * VP**3 * r / RAD_P * amplitude / peak, rel=rel)
 
     def test_scales_linearly_with_distance_and_amplitude(self):
         r, u, f = 1000.0, 1e-9, 10.0
@@ -184,8 +142,8 @@ class TestPeakFrequency:
 
 
 class TestDasThreshold:
-    """End-to-end noise -> displacement-spectrum threshold for a DAS channel,
-    locking in S(f) = L_g / (2 pi f) for strain rate."""
+    """End-to-end noise -> displacement threshold for a DAS channel with a fixed
+    frequency, locking in S(f) = L_g / (2 pi f) for strain rate."""
 
     @staticmethod
     def das_geometry(noise_type, noise_level, gauge_length):

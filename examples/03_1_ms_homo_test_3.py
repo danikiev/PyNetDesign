@@ -93,7 +93,7 @@ _ = pndvis.geometry.plot_stations_view(geometry_df,
 # ----------------------------------------
 
 # Specify source parameters
-frequency = None # Automatic peak frequency computation
+frequency = None # Pulse of the event with a corner frequency of 100 Hz
 
 # Minimum S/N for detection on individual channel
 min_SNR_p = 2
@@ -124,8 +124,8 @@ Y_plane_points, Y_plane_indices = pndmod.utils.get_slice_coordinates(grid_points
 Z_plane_points, Z_plane_indices = pndmod.utils.get_slice_coordinates(grid_points=grid_points,slice_dimension=2,slice_coordinate=slice_Z)
 
 ###############################################################################
-# Retrieve minimum displacement amplitudes
-# ----------------------------------------
+# Retrieve minimum amplitudes
+# ---------------------------
 start_time = time()
 min_amps_p, min_amps_s = pndmod.utils.retrieve_min_amps(geometry_df = geometry_df, 
                                                         f_p = frequency,

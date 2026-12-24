@@ -54,10 +54,12 @@ We define
    \Omega_0 \equiv C_0 M_0,
 
 which is the low-frequency (plateau) level of the far-field source displacement spectrum.
+This level gives the seismic moment.
+Below the corner frequency, the source spectrum is approximately flat, :math:`\Omega_D(f) \approx \Omega_0`.
 
-We assume a representative frequency :math:`f` below the corner frequency (:math:`f < f_c`, often :math:`f=f_{\mathrm{peak}}`, see Section :ref:`peak_frequency`), so the source spectrum is approximately flat, :math:`\Omega_D(f) \approx \Omega_0`.
-In this regime, the source spectral function reduces to its low-frequency limit and can be approximated as unity.
-With a corner frequency from the magnitude of the event, :math:`f` can reach :math:`f_c`, and the source spectrum of the :math:`\omega^{-2}` model replaces the flat one (Section :ref:`corner_frequency`).
+At zero frequency, the spectrum is the integral of the record over time, so :math:`\Omega_0` is the area under the displacement pulse.
+The noise level of a receiver, in contrast, is an amplitude of its record in time.
+Section :ref:`event_pulse` links the two.
 
 ----
 
@@ -129,6 +131,83 @@ Taking into account Equation :eq:`tstar_homo`, in homogeneous medium the peak am
     f_{\mathrm{peak}} = \frac{vQ}{\pi r},
 
 where :math:`v` is the body wave velocity (P- or S-wave), :math:`Q` is the attenuation factor (P- or S-wave), and :math:`r` is the distance from a source to a receiver.
+:func:`~pynetdesign.modelling.homo.calculate_fpeak` gives this frequency.
+The detectable magnitudes do not need it, because the pulse of the event contains the attenuation (Section :ref:`event_pulse`).
+
+----
+
+.. _event_pulse:
+
+Pulse of an event and its peak
+==============================
+
+An event radiates a pulse.
+A receiver detects the event if the peak of its record reaches the detection amplitude (Section :ref:`detection_threshold`), but the seismic moment follows from the area under the displacement pulse, :math:`\Omega_0` (Section :ref:`spectral_conventions`).
+For the same area, a short pulse is higher than a long one, so the link between the two is the shape of the pulse (figure below).
+
+.. figure:: figures/event_pulse.*
+   :name: fig_event_pulse
+   :width: 100%
+   :alt: Three panels. (a) The displacement pulses of two events with the same area: the pulse with a corner frequency of 40 Hz is short and high, that with 10 Hz is long and about three times lower. (b) The velocity of the two pulses: the peak of the 40 Hz pulse is about nine times that of the 10 Hz pulse, and only the 40 Hz pulse reaches the detection amplitude, a dashed line. (c) The peak P of the velocity against the corner frequency for a t* of 2 and 20 ms: it increases with the corner frequency along the line without attenuation, and stays constant where the attenuation limits it.
+
+   The area and the peak of the pulse of an event.
+
+   (a) The displacement at a receiver from two events of the same seismic moment, with corner frequencies of 10 and 40 Hz.
+   The areas under the two pulses are equal, but the pulse of the higher corner frequency is shorter and higher.
+   (b) The velocity of the same two pulses, which a geophone records, and its detection amplitude (dashed).
+   The dots are the peaks.
+   The geophone detects the event with the higher corner frequency only, although both have the same seismic moment.
+   (c) The peak :math:`P` of the velocity for a displacement pulse with the area 1 m s, against the corner frequency.
+   It increases with the corner frequency until the attenuation limits it: the longer :math:`t^*`, the earlier.
+
+PyNetDesign takes the pulse of the :math:`\omega^{-2}` source of :cite:t:`Brune1970` with the corner frequency :math:`f_c`, through a medium with a constant :math:`Q`, with the causal attenuation of :cite:t:`Futterman1962`.
+With the time dependence :math:`\exp(2\pi i f t)`, the spectrum of its displacement at the receiver is
+
+.. math::
+   :label: event_pulse_spectrum
+
+   U(f) = \frac{\Omega_0}{(1 + i f/f_c)^2}\,
+   \exp\!\left(-\pi f t^* + 2 i f t^* \ln\frac{f}{f_0}\right).
+
+Its amplitude is the :math:`\omega^{-2}` source spectrum times the attenuation :math:`\exp(-\pi f t^*)` of Section :ref:`peak_frequency`.
+Its phase makes the pulse causal: the lower frequencies arrive later.
+The reference frequency :math:`f_0` only shifts the pulse in time.
+The spectra of the velocity and of the acceleration are :math:`2\pi i f\,U(f)` and :math:`(2\pi i f)^2\,U(f)`.
+
+The peak of the record :math:`w(t)` of a receiver, which is the displacement, the velocity or the acceleration as the type of its data, is proportional to :math:`\Omega_0`:
+
+.. math::
+   :label: pulse_peak
+
+   \max_t |w(t)| = P\,\Omega_0.
+
+:math:`P` depends on the type of the data, on :math:`f_c` and on :math:`t^*`.
+In units of :math:`t^*`, it depends only on :math:`x = f_c t^*`, so one table serves every medium, event and distance.
+The package keeps this table and interpolates it (:func:`~pynetdesign.modelling.utils.pulse_peak`).
+Where the attenuation is weak, the source shapes the pulse, and :math:`P` is :math:`2\pi f_c/e` for the displacement and :math:`(2\pi f_c)^2` for the velocity.
+Where it is strong, the corner frequency no longer matters, and :math:`P` is proportional to :math:`1/t^*`, :math:`1/t^{*2}` and :math:`1/t^{*3}` for the displacement, the velocity and the acceleration.
+
+An event whose record has the peak :math:`A` thus has the level
+
+.. math::
+   :label: level_from_peak
+
+   \Omega_0 = \frac{A}{P}.
+
+**Fixed frequency.**
+With the fixed frequencies ``f_p`` and ``f_s``, the wave is harmonic, as in :cite:t:`Hallo2012`.
+For the amplitude :math:`A_u` of its displacement, the level is
+
+.. math::
+   :label: level_harmonic
+
+   \Omega_0 = \frac{A_u}{2\pi f}\,\exp(\pi f t^*).
+
+For a noise level in velocity, :math:`2\pi f` divides twice: once from the velocity to the displacement, and once from the height of the displacement to its area.
+
+**Limit of acceleration data.**
+Within about 100 m of a receiver, the peak of the acceleration comes from high frequencies, which many instruments do not record.
+There, the detectable magnitudes of receivers with acceleration data are too low.
 
 ----
 
@@ -153,24 +232,8 @@ The corner frequency decreases as :math:`M_0^{-1/3}`, that is, by a factor of ab
 For example, in the model of the examples, where :math:`\beta` is about 2490 m/s, an event of :math:`M_w=0` with :math:`\Delta\sigma=1` MPa has a P-wave corner frequency of about 100 Hz, the fixed default.
 With ``stress_drop``, ``f_p_corner`` and ``f_s_corner`` must be left out, as must the fixed frequencies ``f_p`` and ``f_s``.
 
-The representative frequency of a receiver is the peak frequency limited by the corner frequency of the event (Section :ref:`peak_frequency`),
-
-.. math::
-   :label: representative_frequency
-
-   f_r = \min\!\left(\frac{1}{\pi t^*},\ f_c\right),
-
-so it can reach :math:`f_c`, where the source spectrum is no longer flat.
-With ``stress_drop``, the seismic moment of Equation :eq:`seismic_moment_homogeneous` therefore includes the source spectrum of the :math:`\omega^{-2}` model at :math:`f_r`, :math:`\Omega_0 / (1 + (f_r/f_c)^2)` in place of the flat :math:`\Omega_0` of Section :ref:`spectral_conventions`:
-
-.. math::
-   :label: seismic_moment_omega_squared
-
-   M_0 = M_0^{\mathrm{flat}} \left[1 + \left(\frac{f_r}{f_c}\right)^2\right],
-
-where :math:`M_0^{\mathrm{flat}}` is the seismic moment of the flat spectrum.
-The factor is at most 2, that is, 0.2 magnitude units, at :math:`f_r = f_c`.
-With the fixed corner frequencies, the source spectrum stays flat, and the results do not change.
+The corner frequency sets the pulse of the event, and with it the peak :math:`P` of the record of a receiver (Section :ref:`event_pulse`).
+A larger event has a lower corner frequency and a longer pulse, so its peak grows more slowly than its seismic moment where the source shapes the pulse, for example the peak of the velocity as :math:`M_0^{1/3}`.
 
 **Threshold.**
 The smallest detectable seismic moment :math:`M_{0,i}^{\min}` of receiver :math:`i` is that of the event whose own corner frequency gives it the detection amplitude on the receiver (Section :ref:`detection_threshold`), that is, the solution of
@@ -182,8 +245,8 @@ The smallest detectable seismic moment :math:`M_{0,i}^{\min}` of receiver :math:
 
 where :math:`M_{0,i}(f_c)` is the seismic moment that gives the detection amplitude on the receiver with the corner frequency :math:`f_c`.
 With :math:`u = \ln M_0`, the solution is the fixed point of :math:`g(u) = \ln M_{0,i}(f_c(e^u))`.
-The corner frequency changes with the cube root of :math:`M_0`, and :math:`M_{0,i}` changes at most as fast as the square of :math:`f_c`, so a change of :math:`u` changes :math:`g` by at most 2/3 of it.
-This also holds for a DAS channel, whose gauge response :math:`G` follows :math:`f_c` through :math:`x = f_c t^*` (Section :ref:`das_strain_response`): :math:`\ln G` changes less than :math:`\ln x`.
+The corner frequency changes with the cube root of :math:`M_0`, and the peak :math:`P` at most as fast as the square of :math:`f_c`, so a change of :math:`u` changes :math:`g` by at most 2/3 of it.
+For a DAS channel, the peak :math:`P\,G` of its record, with the gauge response :math:`G` of Section :ref:`das_strain_response`, changes at most as :math:`f_c^{2.42}`, and a change of :math:`u` changes :math:`g` by at most 0.81 of it.
 The fixed point is therefore unique, and a receiver records an event if and only if its seismic moment is at least :math:`M_{0,i}^{\min}`.
 
 PyNetDesign solves Equation :eq:`threshold_fixed_point` for all receivers and grid points at once (:func:`~pynetdesign.modelling.utils.solve_threshold_moment`).
@@ -206,43 +269,44 @@ Example :ref:`sphx_glr_examples_11_1_ms_homo_test_11.py` shows how the threshold
 Detection threshold
 ===================
 
-An event is considered detected on a receiver when the amplitude of the arriving phase
-exceeds the local noise level by a required factor. For receiver :math:`i` the minimum
-detectable displacement amplitude spectrum is
+An event is considered detected on a receiver when the peak of the arriving phase on its
+record exceeds the local noise level by a required factor. For receiver :math:`i`, the
+smallest peak that it detects is
 
 .. math::
     :label: min_amplitude
 
-    |U_{\min,i}(f)| = D_{\mathrm{SNR}}\,A_{N,i}\,S(f),
+    A_{\min,i} = D_{\mathrm{SNR}}\,A_{N,i},
 
-where :math:`A_{N,i}` is the measured noise level of that receiver,
-:math:`D_{\mathrm{SNR}}` is the signal-to-noise ratio required for detection, and
-:math:`S(f)` converts the recorded quantity to a displacement amplitude spectrum.
-
-Following Equation :eq:`velocity_displacement_relation`, the conversion coefficient is
+where :math:`A_{N,i}` is the measured noise level of that receiver and
+:math:`D_{\mathrm{SNR}}` is the signal-to-noise ratio required for detection. The noise
+level is an amplitude in time, in the unit of the data, such as the root mean square (RMS)
+of the noise in m/s, and not a value of its spectrum. The smallest event that the receiver
+detects has the level :math:`\Omega_0 = A_{\min,i}/P` at the receiver (Equation
+:eq:`level_from_peak`), with the peak :math:`P` of the pulse that the data record:
 
 .. list-table::
    :header-rows: 1
    :widths: 30 30 40
 
    * - Recorded quantity
-     - :math:`S(f)`
-     - Comment
+     - Smallest peak
+     - :math:`P` is the peak of
    * - displacement
-     - :math:`1`
-     - already a displacement
+     - :math:`A_{\min,i}`
+     - the displacement
    * - particle velocity
-     - :math:`(2\pi f)^{-1}`
-     - from :math:`|V(f)| = 2\pi f\,|U(f)|`
+     - :math:`A_{\min,i}`
+     - the particle velocity
    * - particle acceleration
-     - :math:`(2\pi f)^{-2}`
-     - two integrations
+     - :math:`A_{\min,i}`
+     - the particle acceleration
    * - strain
-     - :math:`L_g`
-     - strain averaged over the gauge length :math:`L_g`
+     - :math:`L_g\,A_{\min,i}`
+     - the displacement along the fiber
    * - strain rate
-     - :math:`L_g / (2\pi f)`
-     - as strain, plus one integration in time
+     - :math:`L_g\,A_{\min,i}`
+     - the particle velocity along the fiber
 
 For DAS, the recorded quantity is the strain or strain rate along the cable, averaged
 over the gauge length :math:`L_g`. Multiplied by :math:`L_g`, it is the difference of
@@ -250,21 +314,27 @@ the displacement, or of the particle velocity, along the cable between the two e
 the gauge, not the motion at one point. Section :ref:`das_strain_response` relates this
 difference to the motion that a geophone along the cable records.
 
-The threshold is then corrected for the receiver response of
+With the fixed frequencies ``f_p`` and ``f_s``, the smallest peak is converted to the
+amplitude :math:`A_u` of the displacement of a harmonic wave. Following Equation
+:eq:`velocity_displacement_relation`, a velocity and a strain rate are divided by
+:math:`2\pi f`, and an acceleration by :math:`(2\pi f)^2`. Equation :eq:`level_harmonic`
+then gives the level.
+
+The smallest peak is corrected for the receiver response of
 Section :ref:`das_directionality` and, for a DAS channel, for its gauge response
 :math:`G_i^{\phi}` of Section :ref:`das_strain_response`, giving the
 polarization-aligned threshold
-:math:`\widetilde{U}_{\min,i}^{\phi} = C_\phi\,|U_{\min,i}(f)|/G_i^{\phi}` for phase
-:math:`\phi`, with :math:`G_i^{\phi} = 1` for a station. It is divided by the
-free-surface factor of Section :ref:`free_surface_boundary_condition` for receivers at
-or near the surface.
+:math:`\widetilde{A}_{\min,i}^{\phi} = C_\phi\,A_{\min,i}/G_i^{\phi}` for phase
+:math:`\phi`, with :math:`G_i^{\phi} = 1` for a station and :math:`L_g\,A_{\min,i}` in
+place of :math:`A_{\min,i}` for a DAS channel. It is divided by the free-surface factor of
+Section :ref:`free_surface_boundary_condition` for receivers at or near the surface.
 
 .. _network_detectability:
 
 Network detectability
 =====================
 
-Inserting the threshold into Equation :eq:`seismic_moment_homogeneous` and converting to
+Inserting the threshold into Equation :eq:`threshold_moment_homogeneous` and converting to
 a magnitude yields a per-receiver threshold magnitude
 :math:`M_w^{\min}(\mathbf{x}, i)` for every grid point :math:`\mathbf{x}` and every
 receiver :math:`i`.
@@ -407,7 +477,7 @@ where :math:`s_i` is the position of the channel along its cable and :math:`z(s)
 A channel whose fiber leaves the surface within its gauge length is treated like the channels below it, without a factor.
 
 **Plane-wave factor.**
-With ``fs_factor='plane_wave'``, the incident wave is a plane wave that arrives along the straight ray, with the pulse of the event: the :math:`\omega^{-2}` source through the attenuation :math:`t^*` of the ray (Section :ref:`das_strain_response`).
+With ``fs_factor='plane_wave'``, the incident wave is a plane wave that arrives along the straight ray, with the pulse of the event: the :math:`\omega^{-2}` source through the attenuation :math:`t^*` of the ray (Section :ref:`event_pulse`).
 The free surface reflects P and SV as P and SV waves, and SH as SH.
 All these waves have the horizontal slowness :math:`p` of the incident wave, and the traction-free surface sets their amplitudes (:cite:t:`AkiRichards2002`, Section 5.2).
 With the P- and S-wave velocities :math:`\alpha` and :math:`\beta`, the vertical slownesses of P and S are
@@ -661,21 +731,8 @@ The gauge response of the record is the ratio of the peaks of the two records,
 
 which is Equation :eq:`das_gauge_response` for a harmonic wave.
 
-PyNetDesign takes the pulse of the :math:`\omega^{-2}` source of :cite:t:`Brune1970` with the corner frequency :math:`f_c`, through a medium with a constant :math:`Q`, with the causal attenuation of :cite:t:`Futterman1962`.
-The displacement spectrum at the channel is then, up to a constant factor,
-
-.. math::
-   :label: das_record_spectrum
-
-   U(f) \propto \frac{1}{(1 + i f/f_c)^2}\,
-   \exp\!\left(-\pi f t^* + 2 i f t^* \ln\frac{f}{f_0}\right),
-
-and the particle velocity spectrum is :math:`2\pi i f\,U(f)`.
-The amplitude of :math:`U(f)` is the :math:`\omega^{-2}` source spectrum times the attenuation :math:`\exp(-\pi f t^*)` of Section :ref:`peak_frequency`.
-Its phase makes the pulse causal: the lower frequencies arrive later.
-The reference frequency :math:`f_0` only shifts the pulse in time.
-
-The pulse starts with a steep rise, which the attenuation sets and which lasts a few :math:`t^*`.
+The pulse is that of Section :ref:`event_pulse`, with the spectrum of Equation :eq:`event_pulse_spectrum`.
+It starts with a steep rise, which the attenuation sets and which lasts a few :math:`t^*`.
 Where the gauge spans this rise, its two ends move very differently.
 :math:`G` of the pulse can therefore differ much from :math:`G` of a harmonic wave at one frequency.
 The displacement pulse is smoother than the velocity pulse, so :math:`G` is smaller for strain data than for strain-rate data.
@@ -704,7 +761,7 @@ Stations have :math:`G = 1`.
 
 - The gauge weights the strain equally over its length.
 - The fiber is straight along the cable and has the strain of the rock along it.
-- The pulse is that of the :math:`\omega^{-2}` source through a medium with a constant :math:`Q` (Equation :eq:`das_record_spectrum`).
+- The pulse is that of the :math:`\omega^{-2}` source through a medium with a constant :math:`Q` (Equation :eq:`event_pulse_spectrum`).
 - The wave front is plane over the gauge, with the direction of the ray at the channel.
 
 ----
@@ -796,6 +853,18 @@ The factor :math:`|R|` is the dimensionless radiation-pattern magnitude for the 
 For derivation of formula :eq:`seismic_moment_homogeneous`, see Section :ref:`derivation_seismic_moment_homo`.
 
 The exponential term :math:`\exp(\pi f t^*)` corrects for intrinsic attenuation using the attenuation operator :math:`t^*` (see Section :ref:`intrinsic_attenuation`).
+At low frequencies, :math:`|U(f)|\exp(\pi f t^*)` is the level :math:`\Omega_0` of the pulse at the receiver.
+With Equation :eq:`level_from_peak`, the smallest seismic moment that receiver :math:`i` detects with phase :math:`\phi` is
+
+.. math::
+    :label: threshold_moment_homogeneous
+
+    M_{0,i}^{\min}
+    =
+    \frac{4 \pi \rho v^3 r}{|R|}\;
+    \frac{\widetilde{A}_{\min,i}^{\phi}}{P},
+
+with the threshold :math:`\widetilde{A}_{\min,i}^{\phi}` of Section :ref:`detection_threshold` and the peak :math:`P` of the pulse for the type of the data.
 
 Because P-wave velocity is typically higher than S-wave velocity, for the same propagation path and :math:`Q` the term :math:`t^*=r/(vQ)` is smaller for P waves, so the attenuation correction :math:`\exp(\pi f t^*)` is closer to unity. 
 In practice, detectability is also controlled by radiation pattern and noise characteristics; network-design sensitivity is therefore often evaluated separately for P and S phases :cite:p:`HalloEisner2013`.
@@ -862,10 +931,9 @@ which is Equation :eq:`seismic_moment_homogeneous`.
    amplitude observed at the receiver has already been reduced by attenuation, so
    recovering the source moment means undoing that reduction.
 
-   Note also that :math:`|U(f)|` is an amplitude **spectrum**. The conversion of a
-   recorded noise level to :math:`|U(f)|` is carried out once, by the coefficient
-   :math:`S(f)` of Section :ref:`detection_threshold`, and must not be applied a second
-   time here.
+   Note also that :math:`|U(f)|` is a value of a **spectrum**, in m s, and not the
+   amplitude of a record in m or in m/s. The noise level of a receiver is an amplitude of
+   its record, and Section :ref:`event_pulse` links the two.
 
 ----
 

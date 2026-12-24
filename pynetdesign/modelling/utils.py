@@ -28,10 +28,15 @@ RAD_PATTERN_SV_DEFAULT = float(np.sqrt(7.0 / 30.0))   # approx 0.483
 RAD_PATTERN_SH_DEFAULT = float(np.sqrt(1.0 / 6.0))    # approx 0.408
 
 # Grid of the table of the gauge response of a DAS channel, x = f_c t* and
-# y = L_g s / t*, and the file of the table, see das_record_response
+# y = L_g s / t*, and the file of the table, see das_record_response. The file also
+# has the peaks of the pulse, see pulse_peak
 DAS_RECORD_X = np.geomspace(1e-4, 30.0, 113)
 DAS_RECORD_Y = np.geomspace(1e-3, 30.0, 91)
 DAS_RECORD_TABLE_FILE = Path(__file__).with_name("das_record_table.npz")
+
+# Record of each type of data, as the number of time derivatives of the displacement,
+# see pulse_peak
+RECORD_DERIVATIVES = {"displacement": 0, "strain": 0, "velocity": 1, "strain rate": 1, "acceleration": 2}
 
 # Constants k of the corner frequency f_c = k beta / r_0 of the source model of
 # Madariaga (1976), for the P and the S wave, see calculate_corner_frequency
@@ -587,7 +592,7 @@ def solve_threshold_moment(moment_at_corner: Callable,
     (:func:`calculate_corner_frequency`). The threshold is the fixed point
     :math:`M_0 = M_0^{\min}(f_c(M_0))`, the root of the residual
     :math:`h(u) = \ln M_0^{\min}(f_c(e^u)) - u` of :math:`u = \ln M_0`. A change of
-    :math:`u` changes :math:`\ln M_0^{\min}(f_c(e^u))` by at most 2/3 of it, so the
+    :math:`u` changes :math:`\ln M_0^{\min}(f_c(e^u))` by at most 0.81 of it, so the
     root is unique and :math:`h` decreases (Section :ref:`corner_frequency` of the
     methodology).
 
@@ -1079,7 +1084,7 @@ def compute_gcd_of_floats(rx, ry, rz):
 def get_scaling_displacement(amps_type: str,
                              f: Optional[Union[float, np.ndarray]]):
     r"""
-    Get scaling coefficient(s) to convert to the amplitudes to displacement
+    Get scaling coefficient(s) to convert the amplitudes of a harmonic wave to displacement
     provided the type of original amplitudes and the frequency (or array of frequencies).
     If f is an array and is used for computation of scaling, output is also an array of the same size.
 
@@ -1123,13 +1128,14 @@ def retrieve_min_amps(geometry_df: pd.DataFrame,
                       f_s: float=None,
                       sample_interval: float=None):
     r"""
-    Retrieve minimum amplitudes for P and S waves from geometry data,
-    scaled based on noise type.
+    Retrieve minimum amplitudes for P and S waves from geometry data: the smallest peaks
+    of the waves that the receivers detect.
 
-    This function takes geometry data frame with noise levels, then scales these
-    noise levels based on the noise type to displacement
-    using the provided frequencies for P and S waves (optional),
-    and applies SNR scaling for P and S waves.
+    This function takes geometry data frame with noise levels, multiplies those of DAS
+    channels by the gauge length, and applies SNR scaling for P and S waves. The
+    amplitudes keep the unit of the data, whose peaks :func:`pulse_peak` gives. With the
+    fixed frequencies ``f_p`` and ``f_s``, they are scaled based on the noise type to the
+    displacement of a harmonic wave.
 
     Parameters
     ----------
@@ -1140,20 +1146,20 @@ def retrieve_min_amps(geometry_df: pd.DataFrame,
     SNR_s : :obj:`float`
         Signal-to-Noise Ratio for S waves
     f_p: :obj:`float`, optional, default: ``None``
-        Frequency of the P-wave.
-        If ``None``, scaling is postponed to be later done with peak frequency
+        Fixed frequency of the P-wave.
+        If ``None``, the amplitudes keep the unit of the data
     f_s: :obj:`float`, optional, default: ``None``
-        Frequency of the S-wave.
-        If ``None``, scaling is postponed to be later done with peak frequency
+        Fixed frequency of the S-wave.
+        If ``None``, the amplitudes keep the unit of the data
     sample_interval : :obj:`float`
-        Interval along the cable at which strain measurements are made
+        Interval along the cable at which strain measurements are made: the gauge length
 
     Returns
     -------
     min_amps_p : :obj:`numpy.ndarray`
-        Minimum displacement amplitudes for P waves
+        Minimum amplitudes for P waves, of the displacement with ``f_p``
     min_amps_s : :obj:`numpy.ndarray`
-        Minimum displacement amplitudes for S waves
+        Minimum amplitudes for S waves, of the displacement with ``f_s``
 
     Raises
     ------
@@ -1176,14 +1182,14 @@ def retrieve_min_amps(geometry_df: pd.DataFrame,
     if (noise_type == 'strain rate' or noise_type == 'strain') and sample_interval is None:
         raise ValueError(f"Sample interval must be provided for {noise_type} data type." )
 
-    # Scale noise levels to displacement based on noise type
+    # With a fixed frequency, scale noise levels to displacement based on noise type
     if f_p is None:
-        scaling_p = 1 # scaling will be done later using peak frequency
+        scaling_p = 1
     else:
         scaling_p = get_scaling_displacement(amps_type=noise_type,f=f_p)
 
     if f_s is None:
-        scaling_s = 1 # scaling will be done later using peak frequency
+        scaling_s = 1
     else:
         scaling_s = get_scaling_displacement(amps_type=noise_type,f=f_s)
 
@@ -2570,7 +2576,7 @@ def das_record_table(x=None, y=None) -> dict:
     Computes the table of :func:`das_record_response`: the gauge response of a
     DAS channel for the pulse of an event, on a grid of :math:`x = f_c t^*` and
     :math:`y = L_g s / t^*`, for records of the displacement and of the particle
-    velocity.
+    velocity; and that of :func:`pulse_peak`: the peaks of the pulse at a station.
 
     With the time in units of :math:`t^*`, the displacement at the channel is the
     far-field pulse of the omega-squared source of :cite:t:`Brune1970` with the
@@ -2586,7 +2592,9 @@ def das_record_table(x=None, y=None) -> dict:
     along the fiber records :math:`w(t)`, the inverse transform of :math:`U(f)` or
     :math:`V(f)`, and the DAS channel records :math:`e(t) = w(t + y/2) - w(t - y/2)`,
     the inverse transform of the spectrum of :math:`w` times :math:`2i\sin(\pi f y)`.
-    The gauge response is the ratio of the peaks, :math:`\max|e| / \max|w|`.
+    The gauge response is the ratio of the peaks, :math:`\max|e| / \max|w|`. The peaks
+    of the pulse are those of the displacement, whose area :math:`U(0)` is 1, of the
+    velocity and of the acceleration.
 
     The package keeps the table of the grid ``DAS_RECORD_X`` and ``DAS_RECORD_Y``
     in the file ``DAS_RECORD_TABLE_FILE``. This function computes it again, which
@@ -2602,13 +2610,16 @@ def das_record_table(x=None, y=None) -> dict:
     Returns
     -------
     table : :obj:`dict`
-        ``'x'`` and ``'y'``, and the gauge responses ``'displacement'`` and
-        ``'velocity'`` of the two records, of shape (len(x), len(y)).
+        ``'x'`` and ``'y'``; the gauge responses ``'displacement'`` and
+        ``'velocity'`` of the two records, of shape (len(x), len(y)); and
+        ``'pulse_peak'``, the peaks of the displacement, the velocity and the
+        acceleration, of shape (3, len(x)).
     """
     x = np.asarray(DAS_RECORD_X if x is None else x, dtype=float)
     y = np.asarray(DAS_RECORD_Y if y is None else y, dtype=float)
     table = {"x": x, "y": y,
-             "displacement": np.empty((len(x), len(y))), "velocity": np.empty((len(x), len(y)))}
+             "displacement": np.empty((len(x), len(y))), "velocity": np.empty((len(x), len(y))),
+             "pulse_peak": np.empty((3, len(x)))}
     for i, corner in enumerate(x):
         # 40 samples in the shorter of the source and attenuation times, and
         # 20 e-folds of the decay of the source pulse, at least 300 t*
@@ -2624,7 +2635,74 @@ def das_record_table(x=None, y=None) -> dict:
             for j, gauge in enumerate(y):
                 gauge_peak = np.max(np.abs(np.fft.irfft(spectrum * 2j * np.sin(np.pi * f * gauge), n)))
                 table[record][i, j] = gauge_peak / peak
+        table["pulse_peak"][:, i] = [np.max(np.abs(np.fft.irfft((2j * np.pi * f) ** k * displacement, n))) / dt
+                                     for k in range(3)]
     return table
+
+
+@lru_cache(maxsize=1)
+def _pulse_peak_grid():
+    r"""Logarithms of the grid and of the peaks of the pulse of the table of :func:`pulse_peak`."""
+    with np.load(DAS_RECORD_TABLE_FILE) as table:
+        return np.log10(table["x"]), np.log10(table["pulse_peak"])
+
+
+def pulse_peak(corner_frequency, t_star, amps_type: str):
+    r"""
+    Peak of the record of a receiver for the pulse of an event whose displacement at
+    the receiver has the area 1 m s.
+
+    The area under the displacement pulse is the level :math:`\Omega_0` of the
+    displacement spectrum at low frequencies, which gives the seismic moment. The noise
+    level of a receiver, however, is an amplitude in time. An event whose record has the
+    peak :math:`A` has the level :math:`\Omega_0 = A / P`, with the peak :math:`P` of this
+    function (Section :ref:`event_pulse` of the methodology).
+
+    The pulse is that of the omega-squared source with the corner frequency :math:`f_c`
+    through a constant-:math:`Q` medium (:func:`das_record_table`). In units of
+    :math:`t^*`, it depends only on :math:`x = f_c\,t^*`, and the function interpolates
+    the table of the package linearly in the logarithms. Beyond the largest :math:`x`,
+    only the attenuation shapes the pulse, and below the smallest one, only the source,
+    except for the acceleration: the attenuation limits the peak of its start, which is
+    proportional to :math:`1/t^*`.
+
+    Parameters
+    ----------
+    corner_frequency : :obj:`float` or :obj:`numpy.ndarray`
+        Corner frequency :math:`f_c` of the event (Hz).
+    t_star : :obj:`float` or :obj:`numpy.ndarray`
+        Attenuation :math:`t^*` along the ray (s); both broadcast.
+    amps_type : :obj:`str`
+        Type of the data, ``'displacement'``, ``'velocity'``, ``'acceleration'``,
+        ``'strain rate'`` or ``'strain'``. A DAS channel takes the peak of a station
+        along its fiber, the displacement for ``'strain'`` and the velocity for
+        ``'strain rate'``, which its gauge response multiplies
+        (:func:`das_record_response`).
+
+    Returns
+    -------
+    peak : :obj:`float` or :obj:`numpy.ndarray`
+        Peak of the record per m s of :math:`\Omega_0`: in 1/s for the displacement,
+        1/s^2 for the velocity and 1/s^3 for the acceleration. NaN where :math:`t^*` is
+        undefined.
+
+    Raises
+    ------
+    ValueError
+        If ``amps_type`` is not one of the supported types.
+    """
+    if amps_type not in RECORD_DERIVATIVES:
+        raise ValueError(f"Unsupported amplitude type: {amps_type}")
+    k = RECORD_DERIVATIVES[amps_type]
+    corner_frequency, t_star = np.asarray(corner_frequency, dtype=float), np.asarray(t_star, dtype=float)
+    grid_x, log_peaks = _pulse_peak_grid()
+    with np.errstate(divide='ignore', invalid='ignore'):
+        # t* at the smallest x of the table or above it
+        inside = np.maximum(t_star, 10.0 ** grid_x[0] / corner_frequency)
+        peak = 10.0 ** np.interp(np.log10(corner_frequency * inside), grid_x, log_peaks[k]) / inside ** (k + 1)
+        if k == 2:
+            peak = peak * inside / t_star
+    return peak
 
 
 @lru_cache(maxsize=1)

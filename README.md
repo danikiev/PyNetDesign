@@ -244,10 +244,12 @@ enabled, and therefore belongs to a separate Zenodo lineage. It is cross-linked 
 current record and remains citable on its own:
 <https://doi.org/10.5281/zenodo.14945917>
 
-**Note:** magnitudes computed with version 1.0.0 are affected by an error in the seismic
-moment calculation that was corrected in version 1.0.1. If you are citing or reusing
-results obtained with 1.0.0, please see [CHANGELOG.md](CHANGELOG.md) and issue
-[#3](https://github.com/danikiev/PyNetDesign/issues/3).
+**Note:** the detectable magnitudes of versions 1.0.1 and 1.1.0 are about 0.7 to 1.9 units
+too high, because their moment formula takes the noise level, which is an amplitude in
+time, for a value of a spectrum. The moment formula of version 1.0.0 gives magnitudes that
+are up to 0.4 units too low. Before you cite or reuse results of these versions, please
+compute them again with a later version. See [CHANGELOG.md](CHANGELOG.md) and issue
+[#30](https://github.com/danikiev/PyNetDesign/issues/30).
 
 ## License
 

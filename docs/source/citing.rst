@@ -60,7 +60,9 @@ the current record and remains citable on its own:
 
 .. warning::
 
-   Magnitudes computed with version 1.0.0 are affected by an error in the seismic moment
-   calculation that was corrected in version 1.0.1. If you are citing or reusing results
-   obtained with 1.0.0, please see the :ref:`changelog` and
-   `issue #3 <https://github.com/danikiev/PyNetDesign/issues/3>`_.
+   The detectable magnitudes of versions 1.0.1 and 1.1.0 are about 0.7 to 1.9 units too
+   high, because their moment formula takes the noise level, which is an amplitude in
+   time, for a value of a spectrum. The moment formula of version 1.0.0 gives magnitudes
+   that are up to 0.4 units too low. Before you cite or reuse results of these versions,
+   please compute them again with a later version. See the :ref:`changelog` and
+   `issue #30 <https://github.com/danikiev/PyNetDesign/issues/30>`_.

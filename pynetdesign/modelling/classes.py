@@ -56,16 +56,16 @@ class DetectionParameters:
         Minimum number of receivers on which the event must be detected with S waves,
         see ``min_stations_p``.
     f_p : :obj:`float`, optional
-        Representative frequency of the P wave (Hz).
-        If ``None``, the peak frequency is computed from the model.
+        Fixed frequency of the P wave (Hz), for a harmonic wave.
+        If ``None``, the wave is the pulse of the event, with its corner frequency and
+        the attenuation along the ray (Section :ref:`event_pulse` of the methodology).
     f_s : :obj:`float`, optional
-        Representative frequency of the S wave (Hz).
-        If ``None``, the peak frequency is computed from the model.
+        Fixed frequency of the S wave (Hz), as ``f_p``.
     f_p_corner : :obj:`float`, optional, default: ``None`` (100 Hz)
-        Corner frequency of the P wave (Hz), limiting the peak frequency.
+        Corner frequency of the P wave of the event (Hz).
         Stays ``None`` with ``stress_drop``.
     f_s_corner : :obj:`float`, optional, default: ``None`` (100 Hz)
-        Corner frequency of the S wave (Hz), limiting the peak frequency.
+        Corner frequency of the S wave of the event (Hz).
         Stays ``None`` with ``stress_drop``.
     fs_mode : :obj:`str`, optional, default: ``None`` (``'auto'``)
         Free surface correction mode, one of ``'auto'``, ``'on'`` or ``'off'``.

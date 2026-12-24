@@ -649,18 +649,11 @@ class TestThresholds:
 
     @staticmethod
     def needed_magnitude(geometry_df, grid, wave_mode, corner_frequency, min_amps_p, min_amps_s):
-        """Magnitude that reaches the detection amplitude with the pulse of an omega-squared source with the corner
-        frequency ``corner_frequency``."""
-        v, q = (VP, QP) if wave_mode == "P" else (VS, QS)
-        coords = geometry_df[["X", "Y", "Z"]].to_numpy()
-        r = np.linalg.norm(grid[:, np.newaxis] - coords, axis=2)
-        magnitudes = mag_sensitivity_grid(grid_coords=grid, velocity_df=VELOCITY.copy(), geometry_df=geometry_df,
-                                          min_amps_p=min_amps_p, min_amps_s=min_amps_s, wave_mode=wave_mode,
-                                          f_p_corner=corner_frequency, f_s_corner=corner_frequency,
-                                          return_stations=True, fs_factor="plane_wave")[0 if wave_mode == "P" else 1]
-        # The source spectrum at the representative frequency, which the fixed corner frequency leaves out
-        f = np.minimum(v * q / (np.pi * r), corner_frequency)
-        return magnitudes + 2.0 / 3.0 * np.log10(1.0 + (f / corner_frequency)**2)
+        """Magnitude that reaches the detection amplitude with the fixed corner frequency ``corner_frequency``."""
+        return mag_sensitivity_grid(grid_coords=grid, velocity_df=VELOCITY.copy(), geometry_df=geometry_df,
+                                    min_amps_p=min_amps_p, min_amps_s=min_amps_s, wave_mode=wave_mode,
+                                    f_p_corner=corner_frequency, f_s_corner=corner_frequency,
+                                    return_stations=True, fs_factor="plane_wave")[0 if wave_mode == "P" else 1]
 
     def test_stress_drop_thresholds_by_bisection(self, monkeypatch):
         """The thresholds of the channels near the surface are those that bisection finds between a magnitude that the

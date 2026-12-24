@@ -117,9 +117,9 @@ min_SNR_s = 2
 min_stations_p = 60
 min_stations_s = 60
 
-# Save parameters. The source frequency is left unset, so that the representative
-# frequency is the peak frequency of each arrival, clamped at the corner frequency
-# of 100 Hz. The free surface correction is switched off: every channel of this
+# Save parameters. The source frequency is left unset, so that each arrival is the
+# pulse of the event, with the corner frequency of 100 Hz and the attenuation along
+# the ray. The free surface correction is switched off: every channel of this
 # cable is downhole, so none of them sees the doubling of a surface receiver.
 params = pndmod.classes.DetectionParameters(
     min_SNR_p=min_SNR_p,

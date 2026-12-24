@@ -62,9 +62,10 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
     station_coords : :obj:`numpy.ndarray`, optional
         Array of station coordinates [[xr1, yr1, zr1], [xr2, yr2, zr2], ...], use if geometry_df is None
     min_amps_p : :obj:`numpy.ndarray`, optional
-        Minimal measurable displacement amplitudes of on stations [a1, a2, ...] for P waves
+        Smallest peaks of the P waves that the stations detect [a1, a2, ...], in the unit of
+        the data; for DAS channels, times the gauge length
     min_amps_s : :obj:`numpy.ndarray`, optional
-        Minimal measurable displacement amplitudes on stations [a1, a2, ...] for S waves
+        Smallest peaks of the S waves that the stations detect [a1, a2, ...], as ``min_amps_p``
     min_stations_p : :obj:`int`, optional, default: None (3)
         Minimum number of stations on which event must be detected with P waves.
         The own number of ``geometry_df``, if it has one
@@ -84,9 +85,11 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         Per-phase overrides of the radiation pattern factor, e.g. ``{'SV': 0.63}``.
         Takes precedence over ``rad_pattern_p`` and ``rad_pattern_s``.
     f_p : :obj:`float`, optional
-        Frequency of the P wave (Hz)
+        Fixed frequency of the P wave (Hz): the wave is then harmonic, and ``min_amps_p`` are
+        amplitudes of the displacement. By default, the wave is the pulse of the event
+        (:func:`~pynetdesign.modelling.utils.pulse_peak`)
     f_s : :obj:`float`, optional
-        Frequency of the S wave (Hz)
+        Fixed frequency of the S wave (Hz), as ``f_p``
     f_p_corner : :obj:`float`, optional
         Corner frequency of the P wave (Hz), 100 Hz if None and ``stress_drop`` is None
     f_s_corner : :obj:`float`, optional
@@ -122,10 +125,9 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
         Stress drop of the source (Pa). If given, the corner frequencies follow the
         magnitude of the event with the source model of Madariaga (1976), in place of
         ``f_p_corner`` and ``f_s_corner``, which must then be None, as must ``f_p``
-        and ``f_s``. The source spectrum at the representative frequency is then that
-        of the omega-squared model, and the minimum moment magnitude of each station
-        is that of the event whose own corner frequency gives it the detection
-        amplitude; see :func:`~pynetdesign.modelling.utils.solve_threshold_moment`
+        and ``f_s``. The minimum moment magnitude of each station is then that of the
+        event whose own corner frequency gives it the detection amplitude; see
+        :func:`~pynetdesign.modelling.utils.solve_threshold_moment`
         and Section :ref:`corner_frequency` of the methodology. If None, the corner
         frequencies are fixed.
     detection_phases : :obj:`str`, optional, default: None (the phases of ``wave_mode``)
@@ -329,8 +331,7 @@ def mag_sensitivity_grid(grid_coords: np.ndarray,
                                 fcorner=fcorner,
                                 amps_type=amps_type,
                                 gauge_length=gauge_lengths if das_channels else None,
-                                apparent_slowness=fiber_cosines / v if das_channels else None,
-                                omega_squared=stress_drop is not None)
+                                apparent_slowness=fiber_cosines / v if das_channels else None)
         if stress_drop is None:
             return calculate_Mw(moment_at_corner(fcorner))
         # The corner frequency of the event at the threshold follows the threshold itself
@@ -445,24 +446,24 @@ def calculate_M0(density: float,
                  fcorner: float = None,
                  amps_type: str='displacement',
                  gauge_length: Optional[np.ndarray] = None,
-                 apparent_slowness: Optional[np.ndarray] = None,
-                 omega_squared: bool = False):
+                 apparent_slowness: Optional[np.ndarray] = None):
     r"""
-    Calculates the seismic moment :math:`M_0` in a homogeneous medium given the density :math:`\rho`, wave velocity :math:`v`, distance from the source :math:`r` and the displacement amplitude spectrum :math:`\left|U(f)\right|` using:
+    Calculates the seismic moment :math:`M_0` of the event whose record at a receiver in a homogeneous medium has the peak :math:`A`, given the density :math:`\rho`, wave velocity :math:`v` and distance from the source :math:`r`, using:
 
     .. math::
-        M_0 = \frac{4 \pi \rho v^3 r}{\left|R\right|}\,\left|U(f)\right|\,e^{\pi f t^*},
+        M_0 = \frac{4 \pi \rho v^3 r}{\left|R\right|}\,\frac{A}{P},
 
-    where :math:`R` is the provided radiation pattern factor and the exponential term corrects
-    for the intrinsic attenuation accumulated along the ray path. For a DAS channel, the
-    seismic moment is also divided by its gauge response :math:`G` (see ``gauge_length``).
-    With ``omega_squared``, it is also multiplied by :math:`1 + (f/f_c)^2`, the inverse of the
-    source spectrum of the omega-squared model at :math:`f` relative to its plateau.
+    where :math:`R` is the provided radiation pattern factor and :math:`P` is the peak of the
+    record for a displacement pulse with the area 1 m s, so that :math:`A/P` is the area under
+    the displacement pulse of the event (Sections :ref:`event_pulse` and
+    :ref:`homogeneous_medium` of the methodology). For a DAS channel, the seismic moment is
+    also divided by its gauge response :math:`G` (see ``gauge_length``).
 
-    The amplitudes passed in ``amps`` are the displacement amplitude spectrum
-    :math:`\left|U(f)\right|`. Amplitudes of another type are converted to it with the
-    coefficients of :func:`~pynetdesign.modelling.utils.get_scaling_displacement`, which
-    follow from :math:`\left|V(f)\right| = 2 \pi f \left|U(f)\right|`.
+    By default, :math:`P` is that of the pulse of the event, with the corner frequency
+    ``fcorner`` and the attenuation :math:`t^*` along the ray path
+    (:func:`~pynetdesign.modelling.utils.pulse_peak`). With a fixed frequency :math:`f`, the
+    wave is harmonic, and :math:`P = 2 \pi f\,e^{-\pi f t^*}` for the amplitude :math:`A` of
+    the displacement.
 
     The term :math:`t^*` is the integral along the ray path of the inverse value of attenuation factor :math:`Q` multiplied by the inverse of the wave velocity :math:`v`:
 
@@ -473,10 +474,6 @@ def calculate_M0(density: float,
 
     .. math::
         t^* = \frac{r}{vQ}.
-
-    Frequency :math:`f` is the representative frequency of the wave.
-    If it is not provided, it defaults to the peak frequency computed from the model,
-    and limited by the corner frequency.
 
     Parameters
     ----------
@@ -491,18 +488,18 @@ def calculate_M0(density: float,
     r : :obj:`float` or :obj:`numpy.ndarray`
         Distance(s) from the source (m)
     amps : :obj:`float` or :obj:`numpy.ndarray`
-        Displacement amplitude spectrum :math:`\left|U(f)\right|`, single value or array of
-        amplitudes, one for each ray.
+        Peak :math:`A` of the record in the unit of ``amps_type``, single value or array of
+        peaks, one for each ray. For a DAS channel, the strain or the strain rate times the
+        gauge length. With ``f``, the amplitude of the displacement.
         If ``r`` is a single float, ``amps`` must be a single float
         If ``r`` is an array, ``amps`` must be an array of the same shape.
     f : :obj:`float`, optional, default: ``None``
-        Frequency. If ``None``, peak frequency is computed from the model
-    fcorner : :obj:`float` or :obj:`numpy.ndarray`, optional, default: ``None``
-        Corner frequency, limit for peak frequency. An array must broadcast to the
-        shape of ``r``.
+        Fixed frequency of a harmonic wave (Hz). If ``None``, the wave is the pulse of the event
+    fcorner : :obj:`float` or :obj:`numpy.ndarray`, optional, default: ``None`` (100 Hz)
+        Corner frequency of the event (Hz). An array must broadcast to the shape of ``r``.
     amps_type : :obj:`str`, optional, default: ``displacement``
         Type of amplitudes in ``amps``, can be 'displacement', 'velocity', 'acceleration', 'strain rate', 'strain'.
-        Used for scaling of amplitudes in case ``f`` is ``None``.
+        It gives the record of the pulse of the event.
     gauge_length : :obj:`numpy.ndarray`, optional, default: ``None``
         Gauge length of every receiver (m), NaN for a station
         (:func:`~pynetdesign.modelling.utils.das_gauge_lengths`). With
@@ -516,12 +513,6 @@ def calculate_M0(density: float,
     apparent_slowness : :obj:`numpy.ndarray`, optional, default: ``None``
         Apparent slowness along the fiber, :math:`|\mathbf n\cdot\boldsymbol\tau|/v`
         (s/m), of the shape of ``r``. Required with ``gauge_length``.
-    omega_squared : :obj:`bool`, optional, default: ``False``
-        Take the source spectrum of the omega-squared model at the representative
-        frequency :math:`f`, :math:`1/(1 + (f/f_c)^2)` of its plateau, so that
-        :math:`M_0` is :math:`1 + (f/f_c)^2` times larger, as with a corner frequency
-        from the magnitude of the event (Section :ref:`corner_frequency` of the
-        methodology). If ``False``, the source spectrum is flat.
 
     Returns
     -------
@@ -554,43 +545,21 @@ def calculate_M0(density: float,
     # Compute t*
     t_star = r / (v * Q)
 
-    # Get peak frequency and amplitude scaling
+    # Peak of the record of an event whose displacement pulse has the area 1 m s
     if f is None:
-        # Get fpeak. A grid point that coincides with a receiver gives r = 0, hence
-        # t* = 0 and an infinite peak frequency, which the clamp below turns into the
-        # corner frequency. That is the intended answer, so the division is allowed to
-        # reach infinity quietly rather than warning about it. Coincidence is easy to
-        # hit with a dense DAS cable, where every channel sits on a grid line.
-        with np.errstate(divide='ignore'):
-            fpeak = 1/(np.pi*t_star)
-        # Limit to corner frequency
-        fpeak = np.minimum(fpeak,fcorner)
-        # Final scaling coefficient(s)
-        scaling = get_scaling_displacement(amps_type=amps_type,f=fpeak)
+        peak = pulse_peak(fcorner, t_star, amps_type)
     else:
-        fpeak = f
-        scaling = 1.0
+        # Harmonic wave, whose amplitudes are those of the displacement
+        peak = 2 * np.pi * f * np.exp(-np.pi * f * t_star)
 
-    # Precompute constants
-    pif = np.pi * fpeak
-    constant = 4 * np.pi * density * v**3 / rad_pattern
-
-    # Compute exp(pi * f * t*)
-    exp_term = np.exp(pif * t_star)
-
-    # Compute seismic moment: M0 = (4 pi rho v^3 r / |R|) * |U(f)| * exp(pi f t*)
-    M0 = constant * r * scaling * amps * exp_term
+    # Compute seismic moment: M0 = (4 pi rho v^3 r / |R|) * A / P
+    M0 = 4 * np.pi * density * v**3 / rad_pattern * r * amps / peak
 
     # A DAS channel records the difference of the motion along the fiber between
     # the two ends of its gauge: divide by its gauge response
     if gauge_length is not None:
         record = 'displacement' if amps_type == 'strain' else 'velocity'
         M0 = M0 / das_record_response(fcorner, t_star, gauge_length, apparent_slowness, record=record)
-
-    # Source spectrum of the omega-squared model at the representative frequency,
-    # relative to its plateau
-    if omega_squared:
-        M0 = M0 * (1 + (fpeak / fcorner)**2)
 
     return M0
 
@@ -611,9 +580,9 @@ def validate_parameters(density, v_p, v_s, Q_p, Q_s, min_amps_p, min_amps_s, wav
     Q_s : :obj:`float`
         S wave attenuation factor
     min_amps_p : :obj:`numpy.ndarray`
-        Minimal measurable displacement amplitudes of on stations [a1, a2, ...] for P waves
+        Smallest peaks of the P waves that the stations detect [a1, a2, ...]
     min_amps_s : :obj:`numpy.ndarray`
-        Minimal measurable displacement amplitudes on stations [a1, a2, ...] for S waves
+        Smallest peaks of the S waves that the stations detect [a1, a2, ...]
     wave_mode: :obj:`str`
         Wave mode to use, can be 'P', 'SV', 'SH', 'S' or 'PS'    
     station_coords : :obj:`numpy.ndarray`

@@ -85,8 +85,8 @@ _ = pndvis.geometry.plot_stations_view(df=geometry_df,
 # ----------------------------------------
 
 # Specify source parameters
-#frequency = 10 # Hz
-frequency = None # Automatic peak frequency computation
+#frequency = 10 # Hz, a harmonic wave
+frequency = None # Pulse of the event with a corner frequency of 100 Hz
 
 # Minimum S/N for detection on individual channel
 min_SNR_p = 2

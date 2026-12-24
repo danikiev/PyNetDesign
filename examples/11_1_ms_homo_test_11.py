@@ -68,9 +68,9 @@ v_s = v_p / velocity_df.at[0, 'VpVsRatio']
 # -----------------------------------
 # Without a stress drop, the corner frequencies of the P and S waves are fixed
 # (``f_p_corner`` and ``f_s_corner``, 100 Hz by default), the same for every
-# event. They limit the representative frequency of every receiver and set the
-# gauge response of every DAS channel. The corner frequency of a real event
-# decreases as its seismic moment :math:`M_0` increases. With the option
+# event. They set the pulse of the event, and with it the peak of the record of
+# every receiver. The corner frequency of a real event decreases as its seismic
+# moment :math:`M_0` increases. With the option
 # ``stress_drop`` :math:`\Delta\sigma`, the corner frequency follows the
 # seismic moment, with the source model of :cite:t:`Madariaga1976`:
 #
@@ -78,10 +78,9 @@ v_s = v_p / velocity_df.at[0, 'VpVsRatio']
 #     f_c = k \frac{\beta}{r_0}, \qquad r_0 = \left(\frac{7 M_0}{16\,\Delta\sigma}\right)^{1/3},
 #
 # where :math:`k = 0.32` for the P wave and :math:`0.21` for the S wave, and
-# :math:`\beta` is the S-wave velocity of the model. The source spectrum then
-# follows the omega-squared model, and the threshold of a receiver is the event
-# whose own corner frequency gives the detection amplitude on the receiver
-# (Section :ref:`corner_frequency` of the methodology).
+# :math:`\beta` is the S-wave velocity of the model. The threshold of a receiver
+# is then the event whose own corner frequency gives the detection amplitude on
+# the receiver (Section :ref:`corner_frequency` of the methodology).
 
 # Stress drops of 0.1, 1 and 10 MPa
 stress_drops = [1e5, 1e6, 1e7]
@@ -122,7 +121,7 @@ receivers = {
     'DAS channel': dict(amps=min_amps_cable[-1], amps_type=cable_df.attrs['noise_type'], das=True),
 }
 
-def smallest_moment(receiver, r, fcorner, omega_squared):
+def smallest_moment(receiver, r, fcorner):
     """Smallest seismic moment that the receiver records at the distances r,
     for the events with the corner frequency fcorner"""
     rec = receivers[receiver]
@@ -133,16 +132,16 @@ def smallest_moment(receiver, r, fcorner, omega_squared):
                    apparent_slowness=np.full(r.shape, 1 / v_p))
     return pndmod.homo.calculate_M0(density=density, v=v_p, Q=Q_p, rad_pattern=rad_pattern_p, r=r,
                                     amps=np.full(r.shape, rec['amps']), fcorner=fcorner,
-                                    amps_type=rec['amps_type'], omega_squared=omega_squared, **das)
+                                    amps_type=rec['amps_type'], **das)
 
 def threshold(receiver, r, stress_drop=None):
     """Threshold of the receiver (Mw) at the distances r, and the corner frequency
     of the event at the threshold"""
     r = np.asarray(r, dtype=float)
     if stress_drop is None:
-        return pndmod.utils.calculate_Mw(smallest_moment(receiver, r, 100.0, False)), np.full(r.shape, 100.0)
+        return pndmod.utils.calculate_Mw(smallest_moment(receiver, r, 100.0)), np.full(r.shape, 100.0)
     m0 = pndmod.utils.solve_threshold_moment(
-        lambda fcorner: smallest_moment(receiver, r, fcorner, True),
+        lambda fcorner: smallest_moment(receiver, r, fcorner),
         lambda m0: pndmod.utils.calculate_corner_frequency(m0, v_s, stress_drop, 'P'))
     return pndmod.utils.calculate_Mw(m0), pndmod.utils.calculate_corner_frequency(m0, v_s, stress_drop, 'P')
 
@@ -188,30 +187,27 @@ ax.legend(title='stress drop', loc='lower left', edgecolor='0.85')
 ax.grid(True, color='0.9')
 
 # (b), (c) Threshold of one receiver: the crossing of its curve with the line of the events
-fcorners = np.logspace(0, np.log10(3000), 400)
+fcorners = np.logspace(0, 4.5, 400)
 for ax, receiver, panel in ((axs[0, 1], 'station', '(b)'), (axs[1, 0], 'DAS channel', '(c)')):
     ax.plot(fcorners, event_magnitude(fcorners, 1e6), color=grays[1], lw=2)
     for r, alpha in zip(distances, [0.45, 0.7, 1.0]):
         color = to_rgba(colors[receiver], alpha)
-        ax.plot(fcorners, pndmod.utils.calculate_Mw(smallest_moment(receiver, r, fcorners, True)), color=color, lw=2)
-        ax.plot(fcorners, pndmod.utils.calculate_Mw(smallest_moment(receiver, r, fcorners, False)), color=color,
-                lw=1.2, ls=':')
+        mw = pndmod.utils.calculate_Mw(smallest_moment(receiver, r, fcorners))
+        ax.plot(fcorners, mw, color=color, lw=2)
         mw_stress_drop, fc_stress_drop = threshold(receiver, r, stress_drop=1e6)
         ax.plot(fc_stress_drop, mw_stress_drop, 'o', color=color, ms=8, mec='white', mew=1.5, zorder=5)
         ax.plot(100, threshold(receiver, r)[0], 's', mfc='white', mec=color, mew=2, ms=7, zorder=5)
-        ax.text(3000 * 1.08, pndmod.utils.calculate_Mw(smallest_moment(receiver, r, 3000.0, True)),
-                f'{r / 1000:g} km', color='#333333', va='center')
+        ax.text(fcorners[-1] * 1.15, mw[-1], f'{r / 1000:g} km', color='#333333', va='center')
     ax.axvline(100, color=fixed_color, lw=1.5, ls='--')
     ax.set_xscale('log')
-    ax.set_xlim(1, 9000)
-    ax.set_ylim(np.nanmin(pndmod.utils.calculate_Mw(smallest_moment(receiver, distances[0], fcorners, False))) - 0.6,
-                np.nanmax(pndmod.utils.calculate_Mw(smallest_moment(receiver, distances[-1], fcorners, True))) + 1.0)
+    ax.set_xlim(1, 2e5)
+    ax.set_ylim(np.nanmin(pndmod.utils.calculate_Mw(smallest_moment(receiver, distances[0], fcorners))) - 1.0,
+                np.nanmax(pndmod.utils.calculate_Mw(smallest_moment(receiver, distances[-1], fcorners))) + 0.5)
     ax.set_xlabel('corner frequency $f_c$ (Hz)')
     ax.set_ylabel(f'smallest $M_w$ that the {receiver} records')
     ax.set_title(f'{panel} Threshold of one {receiver}', loc='left')
     ax.grid(True, color='0.9')
-    handles = [Line2D([], [], color=colors[receiver], lw=2, label=f'{receiver}, source spectrum $\\omega^{{-2}}$'),
-               Line2D([], [], color=colors[receiver], lw=1.2, ls=':', label=f'{receiver}, flat source spectrum'),
+    handles = [Line2D([], [], color=colors[receiver], lw=2, label=f'{receiver} at three distances'),
                Line2D([], [], color=grays[1], lw=2, label='event with this $f_c$ (1 MPa)'),
                Line2D([], [], ls='', marker='o', color=colors[receiver], ms=8, mec='white', label='threshold with 1 MPa'),
                Line2D([], [], ls='', marker='s', mfc='white', mec=colors[receiver], mew=2, ms=7,
@@ -247,14 +243,18 @@ plt.show()
 #   frequency of an event of about Mw 0 at 1 MPa (dots).
 # * Panel (b): each blue curve gives the smallest magnitude that the station
 #   records at one distance, as a function of the corner frequency of the event.
-#   The gray line gives the magnitude of the event that has this corner
+#   An event with a higher corner frequency has a shorter and higher pulse, so
+#   the curve falls, until the attenuation limits the pulse and the curve is
+#   flat. The gray line gives the magnitude of the event that has this corner
 #   frequency at 1 MPa. The threshold with the stress drop is where the two
-#   cross (dots). With 100 Hz, the threshold is on the dotted curve of the flat
-#   source spectrum at 100 Hz (squares). Close to the station, the threshold is
-#   small, so its corner frequency is above 100 Hz, and the threshold decreases.
-# * Panel (c): the same for the DAS channel. Its thresholds are larger, so their
-#   corner frequencies are far below 100 Hz. The event then has a longer pulse,
-#   which the gauge of the channel stretches less, and the threshold increases.
+#   cross (dots). With 100 Hz, the threshold is on the curve at 100 Hz
+#   (squares). The station detects events far below Mw 0, whose corner
+#   frequencies are far above 100 Hz, so its threshold decreases, most of all
+#   close to the station, where the attenuation is weak.
+# * Panel (c): the same for the DAS channel. Its thresholds are larger. At 1 and
+#   3 km, their corner frequencies are below 100 Hz. The events then have longer
+#   pulses, which are lower and stretch the gauge of the channel less, and the
+#   threshold increases.
 # * Panel (d): the change of the threshold against the distance, for 1 MPa
 #   (lines) and for stress drops from 0.1 to 10 MPa (bands). A positive change
 #   means that the receiver detects fewer small events than with 100 Hz.
@@ -267,8 +267,7 @@ plt.show()
 # The maps show the slice Y = 0 m of the station network (test case 1) and the
 # slice Y = 250 m beside the cable (test case 3), for the P wave. An event must
 # be detected on 3 receivers. The stress drop cannot be combined with fixed
-# frequencies of the phases, so the representative frequency is the peak
-# frequency of each arrival (``f_p`` and ``f_s`` are not given).
+# frequencies of the phases, so ``f_p`` and ``f_s`` are not given.
 
 min_stations = 3
 params_fixed = pndmod.classes.DetectionParameters(min_SNR_p=min_SNR,
@@ -338,8 +337,8 @@ for name, network in networks.items():
 
 ###############################################################################
 # With a stress drop of 1 MPa, the threshold of the station network changes
-# little: the stations detect events near Mw 0, whose corner frequency is close
-# to 100 Hz, and mainly the omega-squared source spectrum increases the
-# threshold. The threshold of the DAS cable increases much more: its thresholds
-# are higher, so the corner frequencies of the events at the thresholds are
-# far below 100 Hz.
+# little: the events of the map are more than 4 km away from the third station,
+# where the attenuation limits the pulse, so a corner frequency above 100 Hz
+# hardly shortens it. The threshold of the DAS cable increases much more, most
+# of all beside the cable: the cable detects larger events there, whose corner
+# frequencies are far below 100 Hz and whose pulses are longer.

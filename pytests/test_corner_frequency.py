@@ -2,10 +2,10 @@
 
 With ``stress_drop``, the corner frequencies of the P and S waves follow the seismic moment of the event with the
 source model of Madariaga (1976): f_c = k beta / r0 with r0 = (7 M0 / (16 stress_drop))^(1/3), k = 0.32 for P and
-0.21 for S, and beta the S-wave velocity of the model, for P too. The representative frequency is
-f_r = min(1 / (pi t*), f_c), and the seismic moment includes the omega-squared source spectrum at f_r,
-1 + (f_r / f_c)^2. The threshold of every receiver is the fixed point M0 = M0_min(f_c(M0)), which
-``solve_threshold_moment`` finds with secant steps of ln M0. Without ``stress_drop``, nothing changes.
+0.21 for S, and beta the S-wave velocity of the model, for P too. The corner frequency sets the pulse of the event
+and the peak of its records (``pulse_peak``). The threshold of every receiver is the fixed point
+M0 = M0_min(f_c(M0)), which ``solve_threshold_moment`` finds with secant steps of ln M0. Without ``stress_drop``,
+the corner frequencies are fixed.
 """
 from pathlib import Path
 import warnings
@@ -20,8 +20,9 @@ from pynetdesign.modelling.core import get_mag_sensitivity
 from pynetdesign.modelling.io import read_geometry, read_velocity
 from pynetdesign.modelling.utils import (RAD_PATTERN_P_DEFAULT, RAD_PATTERN_SH_DEFAULT, RAD_PATTERN_SV_DEFAULT,
                                          calculate_corner_frequency, calculate_Mw, calculate_seismic_moment,
-                                         check_stress_drop, generate_grid, get_slice_coordinates,
-                                         retrieve_min_amps, solve_threshold_moment)
+                                         check_stress_drop, das_record_response, generate_grid,
+                                         get_slice_coordinates, pulse_peak, retrieve_min_amps,
+                                         solve_threshold_moment)
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "homo"
 VP, VP_VS, RHO, QP, QS = 3000.0, 1.73, 2500.0, 100.0, 80.0
@@ -34,7 +35,7 @@ STRESS_DROP = 1e6
 # event at the threshold is above the attenuation peak frequency on some stations and below it on others
 STATIONS = np.array([[-300.0, 0.0, 0.0], [0.0, 200.0, 10.0], [400.0, -100.0, 0.0], [150.0, 50.0, 600.0],
                      [900.0, 0.0, 300.0], [-500.0, -300.0, 1100.0]])
-MIN_AMPS = 3.0 * np.array([1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-9])
+MIN_AMPS = 3.0 * np.array([1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-7])
 EVENTS = np.array([[0.0, 0.0, 250.0], [300.0, 100.0, 800.0], [-200.0, 50.0, 1500.0], [600.0, 0.0, 450.0]])
 PHASES = {"P": (VP, QP, RAD_PATTERN_P_DEFAULT), "SV": (VS, QS, RAD_PATTERN_SV_DEFAULT),
           "SH": (VS, QS, RAD_PATTERN_SH_DEFAULT)}
@@ -170,19 +171,21 @@ def test_detection_parameters_with_stress_drop():
             DetectionParameters(**base, stress_drop=value).validate()
 
 
-def test_omega_squared_factor():
-    """At f_r = f_c, the omega-squared source spectrum is half its plateau, so M0 is twice that of the flat
-    spectrum; at f_c = 4 f_r, it is 1 + 1/16 times that; without omega_squared, M0 does not change."""
-    r = np.array([[200.0, 900.0]])
-    amps = np.array([[1e-9, 1e-9]])
-    f_att = VP * QP / (np.pi * r)
-    kwargs = dict(density=RHO, v=VP, Q=QP, rad_pattern=RAD_PATTERN_P_DEFAULT, r=r, amps=amps, amps_type="velocity")
-    flat = homo.calculate_M0(fcorner=f_att, **kwargs)
-    np.testing.assert_allclose(homo.calculate_M0(fcorner=f_att, omega_squared=True, **kwargs), 2.0 * flat,
-                               rtol=1e-15)
-    np.testing.assert_allclose(homo.calculate_M0(fcorner=4.0 * f_att, omega_squared=True, **kwargs),
-                               homo.calculate_M0(fcorner=4.0 * f_att, **kwargs) * (1.0 + 1.0 / 16.0), rtol=1e-14)
-    assert np.array_equal(homo.calculate_M0(fcorner=f_att, omega_squared=False, **kwargs), flat)
+@pytest.mark.parametrize("amps_type", ["displacement", "velocity", "acceleration", "strain", "strain rate"])
+def test_peak_grows_more_slowly_than_the_cube_of_the_corner_frequency(amps_type):
+    """The corner frequency falls as M0^(-1/3), so there is only one threshold if the peak of the record of a pulse with
+    the area 1 m s grows more slowly than f_c^3: at most as f_c^2 for a station, and as f_c^2.42 for a DAS channel."""
+    fc = np.geomspace(1e-6, 1e4, 5001)
+    peak = pulse_peak(fc, 1.0, amps_type)
+    slope = np.diff(np.log(peak)) / np.diff(np.log(fc))
+    assert slope.min() > -1e-9 and slope.max() < 2.0 + 1e-6
+    if amps_type in ("strain", "strain rate"):
+        delay = np.geomspace(1e-4, 1e3, 141)
+        gauge = das_record_response(fc[:, np.newaxis], np.ones((fc.size, delay.size)), np.ones(delay.size),
+                                    np.broadcast_to(delay, (fc.size, delay.size)),
+                                    record="displacement" if amps_type == "strain" else "velocity")
+        slope = np.diff(np.log(peak[:, np.newaxis] * gauge), axis=0) / np.diff(np.log(fc))[:, np.newaxis]
+        assert np.nanmin(slope) > -1e-6 and np.nanmax(slope) < 2.42
 
 
 def test_solve_threshold_moment():
@@ -251,16 +254,18 @@ def test_threshold_is_the_only_fixed_point(amps_type, monkeypatch):
 @pytest.mark.parametrize("wave_mode", ["P", "SV", "SH"])
 def test_threshold_reproduces_the_detection_amplitude(wave_mode):
     """An event at the threshold of a station, with its own corner frequency, gives the detection amplitude on the
-    station, both where f_r is f_c and where f_r is the attenuation peak frequency."""
+    station: the area under its displacement pulse times the peak of the velocity of a pulse with the area 1 m s
+    (test_pulse_peak.py), both where the source shapes the pulse and where the attenuation does."""
     mw = homo.mag_sensitivity_grid(**_station_kwargs(wave_mode, return_stations=True))
     m0 = calculate_seismic_moment(Mw=mw[0 if wave_mode == "P" else 1])
     v, q, rad = PHASES[wave_mode]
     r = np.linalg.norm(EVENTS[:, np.newaxis] - STATIONS, axis=2)
     fc = calculate_corner_frequency(m0, VS, STRESS_DROP, wave_mode)
-    fr = np.minimum(v * q / (np.pi * r), fc)
-    displacement = m0 * rad / (4.0 * np.pi * RHO * v**3 * r) * np.exp(-np.pi * fr * r / (v * q)) / (1.0 + (fr / fc)**2)
-    np.testing.assert_allclose(2.0 * np.pi * fr * displacement, np.broadcast_to(MIN_AMPS, r.shape), rtol=1e-10)
-    assert np.any(fr == fc) and np.any(fr < fc)
+    area = m0 * rad / (4.0 * np.pi * RHO * v**3 * r)
+    np.testing.assert_allclose(area * pulse_peak(fc, r / (v * q), "velocity"), np.broadcast_to(MIN_AMPS, r.shape),
+                               rtol=1e-10)
+    x = np.pi * fc * r / (v * q)
+    assert np.any(x < 0.5) and np.any(x > 2.0)
 
 
 @pytest.mark.parametrize("example", ["test_01", "test_03", "test_07"])
@@ -540,7 +545,7 @@ def test_only_the_plane_wave_factor_guards_the_iteration(strict_nan_check, monke
 @pytest.mark.parametrize("receivers", ["stations", "cable"])
 def test_without_stress_drop_the_results_do_not_change(receivers, monkeypatch):
     """Without stress_drop, the threshold iteration is not used, and the minimum moment magnitude of every station
-    is that of the seismic moment with the fixed corner frequency and the flat source spectrum, bit for bit."""
+    is that of the seismic moment with the fixed corner frequency, bit for bit."""
     def fail(*args, **kwargs):
         raise AssertionError("the threshold iteration runs without stress_drop")
 
@@ -565,9 +570,9 @@ def test_without_stress_drop_the_results_do_not_change(receivers, monkeypatch):
     assert np.array_equal(mw[0], expected_p) and np.array_equal(mw[1], expected_s)
 
 
-def test_large_stress_drop_gives_the_attenuation_peak_frequency():
-    """With a very large stress drop, the corner frequencies are far above the attenuation peak frequencies: the
-    results are those of fixed corner frequencies far above them."""
+def test_large_stress_drop_gives_the_pulse_of_the_attenuation():
+    """With a very large stress drop, only the attenuation shapes the pulse: the results are those of fixed corner
+    frequencies that are very high."""
     np.testing.assert_allclose(homo.mag_sensitivity_grid(**_station_kwargs("PS", stress_drop=1e30)),
                                homo.mag_sensitivity_grid(**_station_kwargs("PS", stress_drop=None, f_p_corner=1e9,
                                                                            f_s_corner=1e9)),

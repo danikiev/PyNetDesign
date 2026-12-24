@@ -253,8 +253,10 @@ coordinate columns of one file must use the same unit.
 Amplitude units
 ^^^^^^^^^^^^^^^
 
-The unit of ``NoiseLevel`` selects how the noise is converted to a displacement amplitude
-spectrum, as described in Section :ref:`detection_threshold`:
+The noise level is an amplitude of the noise in time, such as its root mean square (RMS)
+value, and not a value of its spectrum. The peak of the record of an event is compared with
+it, as described in Section :ref:`detection_threshold`. The unit of ``NoiseLevel`` tells
+what the receiver records:
 
 .. list-table::
    :header-rows: 1
