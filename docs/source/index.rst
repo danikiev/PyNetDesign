@@ -35,6 +35,14 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
 
 **Current PyNetDesign version:** |release|
 
+.. only:: html
+
+   **DOI:** |DOI| (:ref:`citing`)
+
+   .. |DOI| image:: https://zenodo.org/badge/DOI/10.5281/zenodo.22695001.svg
+      :alt: 10.5281/zenodo.22695001
+      :target: https://doi.org/10.5281/zenodo.22695001
+
 ----
 
 .. toctree::
