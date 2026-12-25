@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - examples 2 to 6 and 8 to 10 no longer give a fixed frequency of 10 Hz, so that they can also run with `stress_drop` (#17)
 - `pyproject.toml` requires `matplotlib>=3.7` and `pandas>=1.5` (#39). The colorbar of `plot_sensitivity_slice` and the writer of `save_geometry` already needed these versions
 - the `docs` extra requires Sphinx 9.1.1 or newer, and with it Python 3.12 or newer. This version builds the tables of the PDF with the June 2026 LaTeX release ([sphinx-doc/sphinx#14465](https://github.com/sphinx-doc/sphinx/issues/14465)), so `conf.py` no longer contains a workaround
+- the `docs` extra requires sphinx-design 0.8.0 or newer. The cards of the start page use its `card-header` directive instead of the `^^^` separator, which this version deprecates
 - the formulas on the documentation pages no longer get the speech data that MathJax 4 prepares for each of them by default, so the methodology page with its 350 formulas is ready after about 2 s instead of 10 s. Screen readers get the formulas as hidden MathML
 - the reference list at the end of the PDF documentation is titled References, as on the web pages
 - each example has a title that names its network or its option, for example "05.1 DAS cable in an inclined borehole", instead of the number of its test case

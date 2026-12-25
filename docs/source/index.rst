@@ -78,8 +78,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Getting started
 
-         :fas:`play;pst-color-primary` **Getting Started**
-         ^^^
+         .. card-header::
+
+            :fas:`play;pst-color-primary` **Getting Started**
+
          Install PyNetDesign and prepare geometry and velocity input files.
 
       .. grid-item-card::
@@ -87,8 +89,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Methodology
 
-         :fas:`book;pst-color-primary` **Methodology**
-         ^^^
+         .. card-header::
+
+            :fas:`book;pst-color-primary` **Methodology**
+
          The theory behind the detectability calculation, phase by phase.
 
       .. grid-item-card::
@@ -96,8 +100,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Examples
 
-         :fas:`lightbulb;pst-color-primary` **Examples**
-         ^^^
+         .. card-header::
+
+            :fas:`lightbulb;pst-color-primary` **Examples**
+
          Worked examples for station and DAS monitoring networks.
 
       .. grid-item-card::
@@ -105,8 +111,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: API Reference
 
-         :fas:`code;pst-color-primary` **API Reference**
-         ^^^
+         .. card-header::
+
+            :fas:`code;pst-color-primary` **API Reference**
+
          Reference documentation for every public function.
 
       .. grid-item-card::
@@ -114,8 +122,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Citing
 
-         :fas:`quote-right;pst-color-primary` **Citing**
-         ^^^
+         .. card-header::
+
+            :fas:`quote-right;pst-color-primary` **Citing**
+
          Find citation information and BibTeX entries for referencing PyNetDesign in your research.
 
       .. grid-item-card::
@@ -123,8 +133,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Contributing
 
-         :fas:`code-pull-request;pst-color-primary` **Contributing**
-         ^^^
+         .. card-header::
+
+            :fas:`code-pull-request;pst-color-primary` **Contributing**
+
          Report issues, propose changes and set up a development environment.
 
       .. grid-item-card::
@@ -132,8 +144,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Changelog
 
-         :fas:`clock-rotate-left;pst-color-primary` **Changelog**
-         ^^^
+         .. card-header::
+
+            :fas:`clock-rotate-left;pst-color-primary` **Changelog**
+
          Review release notes and notable changes across versions.
 
       .. grid-item-card::
@@ -141,8 +155,10 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link-type: doc
          :link-alt: Credits
 
-         :fas:`users;pst-color-primary` **Credits**
-         ^^^
+         .. card-header::
+
+            :fas:`users;pst-color-primary` **Credits**
+
          Acknowledge authors, contributors and used libraries in the development of PyNetDesign.
 
    .. grid:: 1
@@ -152,6 +168,8 @@ The core algorithms are vectorized with `NumPy <https://numpy.org/>`_ or compile
          :link: _static/pynetdesign.pdf
          :link-alt: pdf
 
-         :fas:`file-pdf;pst-color-primary` **Download as PDF**
-         ^^^
+         .. card-header::
+
+            :fas:`file-pdf;pst-color-primary` **Download as PDF**
+
          Download this documentation as a standalone :fas:`file-pdf` PDF file.

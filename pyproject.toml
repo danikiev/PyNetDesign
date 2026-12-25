@@ -59,7 +59,7 @@ docs = [
     "pydata-sphinx-theme",
     "sphinx-gallery",
     "sphinxcontrib-bibtex",
-    "sphinx-design",
+    "sphinx-design>=0.8.0",
     "numpydoc",
 ]
 
